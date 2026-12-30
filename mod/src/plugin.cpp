@@ -14,6 +14,7 @@
 #include "senses.hpp"
 #include "vest_out.hpp"
 #include "moves.hpp"
+#include "camp.hpp"
 #include <xinput.h>
 #include <atomic>
 #include <chrono>
@@ -192,7 +193,9 @@ void playClip(const Kit&k,int i,V3 at,float vol=1,float pitch=1);void playDry(co
 #include "feel.hpp"
 inline bool relPoseBusy(){return rel.busy();}
 #include "deep.hpp"
+#include "armhud.hpp"
 #include "play.hpp"
+#include "campsite.hpp"
 #include "menu.hpp"
 // what is known about a gun from the last time it was in your hand
 bool memGet(bool){auto i=mem.find(gun.key);bool had=i!=mem.end()&&i->second.have&&i->second.sock==gun.bySocket;auto&m=mem[gun.key];if(!had){m.rel=gun.rel;m.relHand=gun.relHand;m.sock=gun.bySocket;m.have=true;}else{gun.rel=m.rel;gun.relHand=m.relHand;if(m.grip){gun.grip=true;gun.handR=m.hR;gun.handL=m.hL;gun.palmL=m.pL;}}return had;}
@@ -384,7 +387,7 @@ void onPreTick(UEVR_UGameEngineHandle,float){Scope sc(mTick);
   static Obj*presetFor=nullptr;if(cfg.perf_preset>0&&presetFor!=g.pawn){presetFor=g.pawn;for(auto*c:{L"r.VolumetricFog 0",L"r.DistanceFieldAO 0",L"r.LightShaftQuality 0",L"r.RefractionQuality 1",L"r.SSS.Quality 0",L"r.CapsuleShadows 0"})P->sdk->functions->execute_command(c);
     if(cfg.perf_preset>1)for(auto*c:{L"r.ViewDistanceScale 0.7",L"foliage.DensityScale 0.6",L"grass.densityScale 0.5",L"r.Shadow.MaxCSMResolution 512",L"r.DetailMode 1",L"fx.Niagara.QualityLevel 1",L"GLPerf.Clouds 0"})P->sdk->functions->execute_command(c);}
   {static double lt=0;float d=(float)(t-lt);lt=t;ares.lo=cfg.min_scale;if(cfg.adaptive_res>0){if(ares.step(d)){wchar_t c[48];swprintf(c,48,L"r.ScreenPercentage %d",(int)ares.scale);P->sdk->functions->execute_command(c);}}else if(ares.scale<100){ares=AdaptiveRes{};P->sdk->functions->execute_command(L"r.ScreenPercentage 100");}}
-  steps.at("settings");detailStep();lastTick_=t;animCull();steps.at("enemies");scopeTick();if(mir.want){mir.want=false;if(alive(mir.cap)&&alive(mir.rt))fCapture.call(mir.cap,nullptr);}steps.at("scope and mirror");loadOne();steps.at("fetching game files");pWrist.paint();pMag.paint();pMsg.paint();twinStep(t);hud(now()>prompt.hudUntil&&cfg.hide_hud>0&&cfg.wrist>0&&pWrist.drawn&&!pWrist.failed&&bodyOk);{int mv=pMode.get<uint8_t>(pMove.get<Obj*>(g.pawn));inAir=mv==3&&!pSliding.b(g.pawn);}
+  steps.at("settings");detailStep();lastTick_=t;animCull();steps.at("enemies");scopeTick();if(mir.want){mir.want=false;if(alive(mir.cap)&&alive(mir.rt))fCapture.call(mir.cap,nullptr);}steps.at("scope and mirror");loadOne();steps.at("fetching game files");arm.tick(t);wristDraw(t);pWrist.paint();pMag.paint();pMsg.paint();twinStep(t);hud(now()>prompt.hudUntil&&cfg.hide_hud>0&&armShown());arm.swap(hudHidden);steps.at("arm hud");{int mv=pMode.get<uint8_t>(pMove.get<Obj*>(g.pawn));inAir=mv==3&&!pSliding.b(g.pawn);}
   tube.step();
   // hold to grapple. The new game+ rope is left alone: there you let go to swing
   {static GrappleHold gh;static Obj*for_=nullptr;if(for_!=g.pawn){for_=g.pawn;gh=GrappleHold{};}const bool rp=pGrapState.get<uint8_t>(g.pawn)==2;if(gh.step(grapBtn,rp,t)&&cfg.grapple_hold>0&&!(pSolidRope.offset()>0&&pSolidRope.b(g.pawn))&&P->vr->is_using_controllers()){static bool said=false;bool ok=callInst(g.pawn,L"StopGrapplePulling",nullptr);if(!said){said=true;log("grapple: letting go %s",ok?"ends the rope":"could not end the rope, the game has no such call");}}}
@@ -429,8 +432,8 @@ void onEvent(const char*n,const char*d){if(!n||!d)return;if(!strcmp(n,"epnvr.get
 extern "C" __declspec(dllexport) void uevr_plugin_required_version(UEVR_PluginVersion*v){v->major=UEVR_PLUGIN_VERSION_MAJOR;v->minor=UEVR_PLUGIN_VERSION_MINOR;v->patch=UEVR_PLUGIN_VERSION_PATCH;}
 extern "C" __declspec(dllexport) bool uevr_plugin_initialize(const UEVR_PluginInitializeParam*p){
   P=p;wchar_t b[1024]={0};p->functions->get_persistent_dir(b,1023);dir=b;logf_=_wfopen((dir+L"\\epnvr_log.txt").c_str(),L"w");
-  wchar_t exe[MAX_PATH]={0};GetModuleFileNameW(nullptr,exe,MAX_PATH);bool right=wcsstr(exe,L"Greylock")!=nullptr;log("EPN-VR 1.5.2, UEVR plugin API %d.%d, exe %ls",p->version->major,p->version->minor,exe);
+  wchar_t exe[MAX_PATH]={0};GetModuleFileNameW(nullptr,exe,MAX_PATH);bool right=wcsstr(exe,L"Greylock")!=nullptr;log("EPN-VR 1.6, UEVR plugin API %d.%d, exe %ls",p->version->major,p->version->minor,exe);
   if(!right){log("this is not Echo Point Nova, staying idle");return true;}
   if(!pe.init((const uint8_t*)GetModuleHandleW(nullptr))){log("could not read the game's executable layout");return true;}
   loadCfg(true);p->sdk->callbacks->on_pre_engine_tick(onPreTick);p->sdk->callbacks->on_pre_calculate_stereo_view_offset(onView);p->callbacks->on_xinput_get_state(onPad);p->callbacks->on_custom_event(onEvent);return true;}
-BOOL APIENTRY DllMain(HMODULE,DWORD why,LPVOID res){if(why==DLL_PROCESS_DETACH&&!res){unpatchAll();closeLive();vestOut.stop();if(logf_)fclose(logf_);}return TRUE;}
+BOOL APIENTRY DllMain(HMODULE,DWORD why,LPVOID res){if(why==DLL_PROCESS_DETACH&&!res){arm.point(false);unpatchAll();closeLive();vestOut.stop();if(logf_)fclose(logf_);}return TRUE;}

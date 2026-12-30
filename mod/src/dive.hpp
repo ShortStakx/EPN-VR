@@ -49,7 +49,7 @@ inline ScaleSet shapeBody(Skeleton&sk,float armCm,float widthCm,float heightCm,S
   s.apply(sk.ref);sk.build();return s;}
 
 // ---------------------------------------------------------------- drawing: small screens made of plain rectangles, so nothing has to be loaded
-struct Box{float x,y,w,h;uint32_t c;std::string s;const wchar_t*pic=nullptr;};   // 0xRRGGBB. s: words instead of a box, h is then the size of one dot of a letter. pic: one of the game's own pictures
+struct Box{float x,y,w,h;uint32_t c;std::string s;const wchar_t*pic=nullptr;bool keep=false;};   // 0xRRGGBB. s: words instead of a box, h is then the size of one dot of a letter. pic: one of the game's own pictures, keep: in its own proportions
 inline const uint8_t* glyph(char c){static const uint8_t D[10][7]={{14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{31,2,4,2,1,17,14},{2,6,10,18,31,2,2},{31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12}};
   static const uint8_t A[26][7]={{14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{28,18,17,17,17,18,28},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{7,2,2,2,2,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},{17,27,21,21,17,17,17},{17,17,25,21,19,17,17},{14,17,17,17,17,17,14},{30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},{17,17,17,10,4,4,4},{31,1,2,4,8,16,31}};
   static const uint8_t dash[7]={0,0,0,31,0,0,0},slash[7]={1,1,2,4,8,16,16},dot[7]={0,0,0,0,0,12,12},none[7]={};if(c>='0'&&c<='9')return D[c-'0'];if(c>='a'&&c<='z')c-=32;if(c>='A'&&c<='Z')return A[c-'A'];if(c=='-')return dash;if(c=='/')return slash;if(c=='.')return dot;return none;}
@@ -58,12 +58,19 @@ inline void text(std::vector<Box>&o,float x,float y,float px,const std::string&s
 // letters made of boxes, for when the game's font cannot be had
 inline void letters(std::vector<Box>&o,const Box&t){float x=t.x,px=t.h;for(char ch:t.s){const uint8_t*g=glyph(ch);for(int r=0;r<7;r++)for(int i=0;i<5;){if(!(g[r]>>(4-i)&1)){i++;continue;}int j=i;while(j<5&&(g[r]>>(4-j)&1))j++;o.push_back({x+i*px,t.y+r*px,(j-i)*px,px,t.c});i=j;}x+=6*px;}}
 constexpr uint32_t cInk=0x1d1d1d,cLine=0x484848,cText=0xffffff,cDim=0xa8a8a8,cWarm=0xffb03a,cHurt=0xff4a3a,cGood=0xffffff;   // the colours of the game's own menus
-struct WristInfo{int hearts=0,maxHearts=0,mag=-1,magMax=0,spare=0;std::string power;bool slow=false;bool operator==(const WristInfo&b)const{return hearts==b.hearts&&maxHearts==b.maxHearts&&mag==b.mag&&magMax==b.magMax&&spare==b.spare&&power==b.power&&slow==b.slow;}};
-constexpr int kWristW=320,kWristH=192;
-inline std::vector<Box> drawWrist(const WristInfo&w){std::vector<Box> o;o.push_back({0,0,(float)kWristW,(float)kWristH,cInk});const bool low=w.maxHearts>0&&w.hearts<=std::max(1,w.maxHearts/4);
-  int n=std::clamp(w.maxHearts,0,24);if(n>0){float gap=4,W=(kWristW-32-gap*(n-1))/n;for(int i=0;i<n;i++)o.push_back({16+i*(W+gap),16,W,26,i<w.hearts?(low?cHurt:cGood):cLine});}
-  if(w.mag>=0){std::string a=std::to_string(std::min(w.mag,999));text(o,16,60,9,a,w.mag==0?cHurt:w.magMax>0&&w.mag*4<=w.magMax?cWarm:cText);std::string b=std::to_string(std::min(std::max(0,w.spare),9999));text(o,kWristW-16-textW(b,5),88,5,b,cDim);}else text(o,16,72,5,"NO GUN",cDim);
-  o.push_back({16,136,(float)kWristW-32,3,cLine});std::string p=w.power.empty()?"NO POWER":w.power;float px=std::min(4.f,(kWristW-32)/std::max(1.f,p.size()*6.f-1));text(o,16,152,px,p,w.slow?cWarm:w.power.empty()?cDim:cText);return o;}
+struct WristInfo{int hearts=0,maxHearts=0,mag=-1,magMax=0,spare=0;std::string power;const wchar_t*gun=nullptr,*powerPic=nullptr;bool operator==(const WristInfo&b)const{return hearts==b.hearts&&maxHearts==b.maxHearts&&mag==b.mag&&magMax==b.magMax&&spare==b.spare&&power==b.power&&gun==b.gun&&powerPic==b.powerPic;}};
+constexpr int kWristW=384,kWristH=192;
+// pictures from the game's own HUD
+#define EPN_HUD(f,n) L"Texture2D /Game/UI/AdamHUD/" f n L"." n
+constexpr const wchar_t*kHeartFull=L"Texture2D /Game/pixel_art_gui/widgets/templates/hearts/whitehealth.whitehealth",*kHeartIcon=L"Texture2D /Game/pixel_art_gui/widgets/templates/hearts/HealthIcon.HealthIcon";
+inline const wchar_t*gunPic(const std::string&c){static const struct{const char*k;const wchar_t*p;}M[]={{"Handgun",EPN_HUD(L"Inventory/Iconsv2/",L"PistolIcon")},{"SMG",EPN_HUD(L"Inventory/Iconsv2/",L"SMGIcon")},{"Shotgun",EPN_HUD(L"Inventory/Iconsv2/",L"ShotgunIcon")},{"Sniper",EPN_HUD(L"Inventory/Iconsv2/",L"SniperIcon")},{"_RL",EPN_HUD(L"Inventory/Iconsv2/",L"RPGIcon")},{"_GL",EPN_HUD(L"Inventory/Iconsv2/",L"RPGIcon")},{"_AR",EPN_HUD(L"Inventory/Iconsv2/",L"AssaultRifleIcon")}};for(auto&m:M)if(c.find(m.k)!=std::string::npos)return m.p;return nullptr;}
+inline const wchar_t*powerPic(int p){return p==6?EPN_HUD(L"Inventory/Iconsv2/",L"FlamePowerIcon"):p==9?EPN_HUD(L"Inventory/Iconsv2/",L"TornadoLiftIcon"):p==11?EPN_HUD(L"Inventory/Iconsv2/",L"nade"):nullptr;}
+#undef EPN_HUD
+// only for when the game's HUD itself cannot be put on the arm
+inline std::vector<Box> drawWrist(const WristInfo&w){std::vector<Box> o;o.push_back({0,0,(float)kWristW,(float)kWristH,cInk});auto pic=[&](float x,float y,float W,float H,const wchar_t*p){Box b{x,y,W,H,cText};b.pic=p;b.keep=true;o.push_back(b);};
+  pic(12,12,36,36,kHeartIcon);int n=std::clamp(w.maxHearts,0,24);if(n>0){float W=std::min(40.f,(kWristW-68.f)/n);for(int i=0;i<n;i++){pic(56+i*W,12,W-6,36,kHeartFull);if(i>=w.hearts)o.back().c=cLine;}}
+  if(w.gun)pic(12,64,120,64,w.gun);if(w.mag>=0){std::string a=std::to_string(std::min(w.mag,999));text(o,148,60,10,a,w.mag==0?cHurt:w.magMax>0&&w.mag*4<=w.magMax?cWarm:cText);std::string b=std::to_string(std::min(std::max(0,w.spare),9999));text(o,kWristW-12-textW(b,3.5f),105.5f-7,3.5f,b,cDim);}
+  if(w.powerPic)pic(12,140,44,44,w.powerPic);if(!w.power.empty())text(o,w.powerPic?68:12,152,std::min(4.f,(kWristW-(w.powerPic?80:24))/std::max(1.f,w.power.size()*6.f-1)),w.power,cText);return o;}
 constexpr int kMagW=128,kMagH=64;
 inline std::vector<Box> drawCount(int n,int full,bool ready){std::vector<Box> o;o.push_back({0,0,(float)kMagW,(float)kMagH,cInk});std::string s=std::to_string(std::clamp(n,0,999));text(o,(kMagW-textW(s,6))/2,8,6,s,n==0?cHurt:full>0&&n*4<=full?cWarm:cText);float f=full>0?clampf((float)n/full,0,1):0;o.push_back({8,56,(float)kMagW-16,4,cLine});if(f>0)o.push_back({8,56,(kMagW-16)*f,4,ready?cGood:cWarm});return o;}
 constexpr int kMsgW=512,kMsgH=128;

@@ -19,7 +19,7 @@
 #include "../assets/stb_image.h"
 namespace core {
 namespace fs=std::filesystem;using S=std::string;using W=std::wstring;
-constexpr const char*kModVersion="1.5.2";constexpr const wchar_t*kExe=L"Greylock-Win64-Shipping.exe";constexpr const wchar_t*kProfile=L"Greylock-Win64-Shipping";constexpr int kApp=1836730;constexpr uint64_t kTestedSize=95904768;
+constexpr const char*kModVersion="1.6";constexpr const wchar_t*kExe=L"Greylock-Win64-Shipping.exe";constexpr const wchar_t*kProfile=L"Greylock-Win64-Shipping";constexpr int kApp=1836730;constexpr uint64_t kTestedSize=95904768;
 #ifndef UEVR_URL
 #define UEVR_URL L"https://github.com/praydog/UEVR-nightly/releases/download/nightly-01143-4ee5c6b6162dee2291fc75f9dfc57667f6d45a2d/uevr.zip"
 #endif
@@ -130,7 +130,7 @@ inline bool uninstall(const Opts&o,Job&j,bool all,bool poses){
   fs::remove(s.own/L"installed.txt",e);fs::remove(s.own/L"Licences.txt",e);fs::remove_all(s.own/L"mod",e);{fs::path d=s.own/L"Desktop test";for(auto*n:{L"openxr_loader.dll",L"desktop.ini",L"desktop.json",L"desktop_log.txt"})fs::remove(d/n,e);if(have(d)&&fs::is_empty(d,e))fs::remove(d,e);}for(auto*n:{kWorkshop,L"EPN-VR Unpacker.exe"})fs::remove(s.own/n,e);if(all)fs::remove_all(s.own/L"UEVR",e);for(auto*n:{L"EPN-VR.lnk",L"EPN-VR Developer.lnk"})fs::remove(desktopLink().parent_path()/n,e);{fs::path me=selfPath();for(auto*n:{L"EPN-VR Launcher.exe",L"EPN-VR Developer.exe"}){fs::path dst=s.own/n;if(have(dst)&&!fs::equivalent(me,dst,e))fs::remove(dst,e);}if(have(s.own)&&fs::is_empty(s.own,e))fs::remove(s.own,e);}j.say("Deleted",1);return true;}
 // ---------------------------------------------------------------- what happened last session, in plain words
 struct Finding{int level;S text;};                                // 0 good, 1 note, 2 problem
-inline std::vector<Finding> readLog(){std::vector<Finding> v;S t=slurp(profileDir()/L"epnvr_log.txt");if(t.empty())return v;if(t.find("EPN-VR 1.5")==S::npos)v.push_back({1,"Log is from an older version"});auto has=[&](const char*k){return t.find(k)!=S::npos;};auto lastLine=[&](const char*k){size_t i=t.rfind(k);if(i==S::npos)return S();size_t e=t.find('\n',i);S l=t.substr(i,e-i);if(!l.empty()&&l.back()=='\r')l.pop_back();return l;};
+inline std::vector<Finding> readLog(){std::vector<Finding> v;S t=slurp(profileDir()/L"epnvr_log.txt");if(t.empty())return v;if(t.find("EPN-VR 1.6")==S::npos)v.push_back({1,"Log is from an older version"});auto has=[&](const char*k){return t.find(k)!=S::npos;};auto lastLine=[&](const char*k){size_t i=t.rfind(k);if(i==S::npos)return S();size_t e=t.find('\n',i);S l=t.substr(i,e-i);if(!l.empty()&&l.back()=='\r')l.pop_back();return l;};
   if(has("this is not Echo Point Nova")){v.push_back({2,"Loaded into a different game"});return v;}
   if(!has("VR rig on")){v.push_back({1,"Loaded, but never reached gameplay"});return v;}v.push_back({0,"VR body"});
   if(has("weapon tick OK"))v.push_back({0,"Barrel aiming"});else if(has("weapon tick NOT"))v.push_back({2,"Barrel aiming failed: shots follow your head"});

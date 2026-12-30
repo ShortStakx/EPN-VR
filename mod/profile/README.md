@@ -1,4 +1,4 @@
-# EPN-VR 1.5.2 for Echo Point Nova
+# EPN-VR 1.6 for Echo Point Nova
 
 By **Stak Creations**. Unofficial fan mod, not connected with the makers of the game.
 
@@ -52,8 +52,8 @@ Every gun you carry has a place on you. Pistols, SMGs and the sawn-off sit on yo
 - Settings > Holsters turns them off, hides the models, or changes how close your hand must be.
 
 ## Menus
-While a menu is open you stand in a small quiet room and the menu hangs in front of you.
-- **It comes with you.** Look away or step aside and the menu glides back in front of you; while you read it or point at it, it hangs still. The room itself never turns, so your eyes and your balance agree. Settings > Display > **Menu follow**: Off, Drift or Locked to your view.
+While a menu is open you stand in a small camp on a floating island, high up in the game's own sky, and the menu hangs in front of you.
+- **It comes with you.** Look away or step aside and the menu glides back in front of you; while you read it or point at it, it hangs still. The camp itself never turns, so your eyes and your balance agree. Settings > Display > **Menu follow**: Off, Drift or Locked to your view.
 - **Point** with either hand, **trigger or A** clicks, hold it to drag, the **stick** scrolls.
 - **Tabs above the menu:** menu and inventory. X jumps between them too.
 - **The inventory** is the game's own loadout screen, opened by itself. The camera never leaves your body. What you pick is put on when you close it.
@@ -61,7 +61,7 @@ While a menu is open you stand in a small quiet room and the menu hangs in front
 - It works with a real mouse pointer, so keep the game's window in front on your monitor.
 - Turn **VR menus** off in Settings > Display to get UEVR's plain screen back.
 
-Words on the tabs, the wrist and the magazine are set in the game's own font, in the colours of its menus. Prompts are the game's own prompt.
+Words on the tabs, the arm and the magazine are set in the game's own font, in the colours of its menus. Prompts are the game's own prompt.
 
 ## The grapple
 The game's hook reticle lies **on the surface your rope will reach**: at its distance, tilted the way the rock or wall is. Nothing in reach, no reticle.
@@ -126,9 +126,9 @@ Each of these has a switch in Settings > Body.
 - **Shadow:** your whole body casts one, head included.
 
 ## No floating screens
-- **Inside your left wrist:** hearts, rounds, spare ammo and your power. Turn your palm up and look.
+- **Inside your left forearm:** the game's own HUD, with your hearts, mana and energy, rounds, gun, power and stars. Turn your palm up and look.
 - **Beside the magazine:** tip the gun and look at it to see the rounds left.
-- The game's flat HUD hides itself once the wrist display works, and comes back in menus. It also comes back while you stand near a scanner, so the game's own fight screen is there. That also hides quest markers and hints; turn **Hide flat HUD** off in Settings > Display if you miss them.
+- The game's flat HUD hides itself once the one on your arm works, and comes back in menus. It also comes back while you stand near a scanner, so the game's own fight screen is there. That also hides quest markers and hints; turn **Hide flat HUD** off in Settings > Display if you miss them.
 
 ## Your senses
 All of this is in **Settings > Senses**, and each part can be turned off.
@@ -166,7 +166,7 @@ Send me `%APPDATA%\UnrealVRMod\Greylock-Win64-Shipping\epnvr_log.txt`. It lists 
 | Scope is black or missing | Send me the log. Until then, turn Working scope picture off and give The game's own aim zoom a button |
 | The rope fires when you wanted to hold something, or the other way round | Tell me what your hand was next to. The grapple can go on any button in Settings > Buttons |
 | Too much speed, or it steers you | Settings > Movement > Keep speed in turns, lower or 0 |
-| No wrist display | Send me the log. The normal HUD stays on when the display cannot be drawn |
+| No HUD on the arm | Send me the log. The normal HUD stays on when the display cannot be drawn |
 | Menus: nothing happens when you point | Click once on the game's window on the monitor, so it is in front |
 | Board too big or small | Settings > Movement > Hoverboard size |
 | Shadow or mirror slows things down | Settings > Performance, turn My whole body casts a shadow off. Keep the mirror off while playing |

@@ -22,7 +22,7 @@
  X(help_reach,b,1,0,1,"Shoulder reach","Body") \
  X(mirror,b,0,0,1,"Mirror","Body") \
  X(prompts,b,1,0,1,"Interact prompts","Display") \
- X(wrist,b,1,0,1,"Wrist display","Display") \
+ X(wrist,b,1,0,1,"HUD on your arm","Display") \
  X(mag_count,b,1,0,1,"Magazine count","Display") \
  X(menu_vr,b,1,0,1,"VR menus","Display") \
  X(menu_size,f,1.5,0.7,3,"Menu size","Display") \

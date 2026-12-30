@@ -73,9 +73,9 @@ inline void bool1(Fn&f,Obj*c,bool v){struct{bool v;uint8_t pad[7];}p{v,{}};f.cal
 inline void visible(Obj*c,bool v,bool kids=false){struct{bool v,k;uint8_t pad[6];}p{v,kids,{}};fVis.call(c,&p);}
 inline Obj* addComp(Obj*actor,Class&c){auto*k=c.get();return k&&actor?P->sdk->functions->add_component_by_class((UEVR_UObjectHandle)actor,(UEVR_UClassHandle)k,false):nullptr;}
 inline void destroy(Obj*actor,Obj*comp){struct{Obj*c;}p{comp};fDestroy.call(actor,&p);}
-inline bool sphere(Obj*world,V3 a,V3 b,float r,Obj**ignore,int n,Hit&h){struct alignas(8){Obj*w;V3 s,e;float r;uint8_t ch;bool cx;uint8_t pad[2];TArr ig;uint8_t dbg;uint8_t pad2[3];Hit h;bool self;uint8_t pad3[3];float c1[4],c2[4];float t;bool ret;uint8_t pad4[3];}p{};
+inline bool sphere(Obj*world,V3 a,V3 b,float r,Obj**ignore,int n,Hit&h,bool exact=false/* the drawn triangles, not the simple shape */){struct alignas(8){Obj*w;V3 s,e;float r;uint8_t ch;bool cx;uint8_t pad[2];TArr ig;uint8_t dbg;uint8_t pad2[3];Hit h;bool self;uint8_t pad3[3];float c1[4],c2[4];float t;bool ret;uint8_t pad4[3];}p{};
   static_assert(offsetof(decltype(p),ig)==40&&offsetof(decltype(p),h)==60&&offsetof(decltype(p),self)==196&&offsetof(decltype(p),t)==232&&offsetof(decltype(p),ret)==236);
-  static Obj*cdo=nullptr;if(!cdo&&cKSL.get())cdo=P->sdk->uclass->get_class_default_object((UEVR_UClassHandle)cKSL.c);p.w=world;p.s=a;p.e=b;p.r=r;p.ch=0;p.ig={ignore,n,n};p.self=true;if(!fTrace.call(cdo,&p))return false;h=p.h;return p.ret;}
+  static Obj*cdo=nullptr;if(!cdo&&cKSL.get())cdo=P->sdk->uclass->get_class_default_object((UEVR_UClassHandle)cKSL.c);p.w=world;p.s=a;p.e=b;p.r=r;p.ch=0;p.cx=exact;p.ig={ignore,n,n};p.self=true;if(!fTrace.call(cdo,&p))return false;h=p.h;return p.ret;}
 inline bool simulating(Obj*c,FName b){struct{FName b;bool r;uint8_t pad[3];}p{b,false,{}};fSim.call(c,&p);return p.r;}
 inline float massOf(Obj*c){struct{float m;}p{0};fMass.call(c,&p);return p.m;}
 inline V3 velAt(Obj*c,V3 at,FName b){struct{V3 at;FName b;V3 r;}p{at,b,{}};fGetLin.call(c,&p);return p.r;}
