@@ -1,0 +1,12 @@
+// Writes the camp the mod comes with (src/camp_default.inc) from the plan in camp_plan.hpp and the game's own cooked models.
+// usage: camp_make <folder with extracted packages> <out>
+#define main view_main
+#include "camp_view.cpp"
+#undef main
+#include "../src/scenefile.hpp"
+int main(int n,char**a){folder=a[1];game::Src src;src.folder=folder;game::Import im(src);std::vector<std::string> miss;Shape S[camp::MCount];std::string path[camp::MCount];for(int m=0;m<camp::MCount;m++){if(m==camp::Cloud)continue;S[m]=load(im,m,miss);if(!S[m].real){printf("no model %d\n",m);return 1;}for(auto*w:camp::kModel[m].path){std::string r;for(auto*q=w;*q;q++)r+=(char)*q;if(src.get(r)){path[m]=r;break;}}}
+  camp::Heights land;auto&P=camp::plan();{auto t=camp::fit(P[0],S[0].box,0,1);for(int i=0;i<land.N*land.N;i++){V3 p=land.spot(i);land.hit[i]=drop(S[0],t,p.x,p.y,land.z[i]);}}land.settle();
+  auto w8=[](const wchar_t*w){std::string s;while(*w)s+=(char)*w++;return s;};scn::Place o;for(size_t i=0;i<P.size();i++){float g=0;auto q=camp::settled(P[i],land,g);auto t=camp::fit(q,S[q.model].box,g,1);if(i<3)t.p.z-=land.zero;scn::Item x;x.model=path[q.model];x.p=t.p;x.r=t.r;x.s=t.s;x.life=q.life;x.flags=(q.flags&camp::Shadow?scn::Shadow:0)|(q.flags&camp::Floats?scn::Far:0)|(i<3?scn::Land:0);if(q.flags&camp::Turf){x.look=w8(camp::kTurf[0]);x.tint=camp::kGrassColour;}else if(q.model==camp::Rock)x.look=w8(camp::kStone[0]);o.items.push_back(x);}
+  float g=0;V3 f=camp::polar(camp::kFireAz,camp::kFireD);land.at(f,g);scn::Lamp l;l.p=f+V3{0,0,g+109};o.lamps.push_back(l);
+  std::map<std::string,int> bed;for(auto&b:camp::meadow(land)){auto&s=S[b.model];float k=b.high/s.box.size().z;auto i=bed.find(path[b.model]);if(i==bed.end()){i=bed.emplace(path[b.model],(int)o.beds.size()).first;o.beds.push_back({path[b.model],{}});}o.beds[i->second].v.push_back({b.at-V3{0,0,s.box.lo.z*k},b.yaw,k});}
+  std::string t=scn::write(o);scn::Place back;int bad=0;if(!scn::read(t.data(),t.size(),back,&bad)||bad||scn::write(back)!=t){puts("does not read back the same");return 1;}FILE*h=fopen(a[2],"wb");fputs("// made by tests/camp_make.cpp\n",h);size_t at=0;while(at<t.size()){size_t e=std::min(at+9000,t.size());while(e<t.size()&&t[e-1]!='\n')e++;fprintf(h,"R\"~(%s)~\"\n",t.substr(at,e-at).c_str());at=e;}fclose(h);printf("%zu items, %d plants, %zu bytes\n",o.items.size(),o.plants(),t.size());for(auto&m:miss)puts(m.c_str());}

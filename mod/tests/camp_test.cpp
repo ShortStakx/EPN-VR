@@ -1,5 +1,5 @@
 // The plan of the menu camp: nothing in the way of the menu or your hands, everything on the ground, the same every time
-#include "../src/camp.hpp"
+#include "camp_plan.hpp"
 #include <cstdio>
 #include <string>
 using namespace vr;using namespace camp;int F=0,N=0;void ok(const char*n,bool c,double x=0){N++;F+=!c;printf("%s %-62s %.1f\n",c?"ok  ":"FAIL",n,x);}

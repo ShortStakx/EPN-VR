@@ -2,7 +2,7 @@
 // usage: camp_view <game.pack or -> <folder with extracted packages or -> <out.ppm> [yaw] [pitch] [fov] [sun azimuth from forward] [sun height] [x y z of the eye]
 // Models that are not at hand become plain stand-in shapes, listed on the console. Build: g++ -std=c++20 -O2 -w -I<workshop>/src -Ishim -I../third_party camp_view.cpp
 #include "game.hpp"
-#include "../src/camp.hpp"
+#include "camp_plan.hpp"
 extern "C" int oodle_unpack(const uint8_t*,size_t,uint8_t*,size_t){return 0;}   // everything here comes unpacked
 #include <cstring>
 #include <cstdio>

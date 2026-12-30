@@ -1,4 +1,4 @@
-// The game's menus in VR. While one is open you stand in a small camp up in the game's own sky (camp.hpp), the menu hangs still in front of you, and either
+// The game's menus in VR. While one is open you stand in a small camp up in the game's own sky (scenefile.hpp), the menu hangs still in front of you, and either
 // controller points at it. The game sees an ordinary mouse, so every menu it has works, sliders and lists included.
 // Included by plugin.cpp inside its namespace, after play.hpp.
 inline Fn fInBoth{&cWBL,L"SetInputMode_GameAndUIEx"},fInGame{&cWBL,L"SetInputMode_GameOnly"},fToView{&cUW,L"AddToViewport"},fWidPos{&cUW,L"SetPositionInViewport"},fWidAl{&cUW,L"SetAlignmentInViewport"},fWidOff{&cWid,L"RemoveFromParent"},fWidScale{&cWid,L"SetRenderScale"},fWidVis{&cWid,L"SetVisibility"};
@@ -52,7 +52,7 @@ void ownStep(double t){auto&m=menu_;if(m.wantOwn){Obj*k=asset(kOwnScreen);if(!k)
     m.wantOwn=false;Obj*lib=cdo(cWBL);struct{Obj*w,*k,*pc,*r;}a{g.pc,k,g.pc,nullptr};if(!lib||!fNewWid.call(lib,&a)||!a.r){log("inventory: the game's screen would not open");return;}m.own=a.r;track(a.r);if(Obj*ps=playerState())track(ps);ownWas=loadoutKey(playerState());struct{int z;int p;}z{50,0};fToView.call(a.r,&z);m.inv=true;ownInput(true);log("inventory open");}
   if(m.own&&!alive(m.own)){m.own=nullptr;m.inv=false;}else if(m.own&&!uiActive){setB(g.pc,L"bShowMouseCursor",true);}ownVerify(t);}
 // Between menus: fetch and build the camp a little at a time, from a few seconds after you arrive
-void campAhead(double t){static Obj*for_=nullptr;static double at=0;if(!g.active||!alive(g.pawn)||cfg.menu_vr<=0){if(!g.pawn)for_=nullptr;return;}if(for_!=g.pawn){for_=g.pawn;at=t+4;}if(t<at||tickNo%3||pHidden.b(g.pawn))return;steps.at("menus");static bool art=false;if(!art){art=true;for(auto*n:{kTabPic[0],kTabPic[1],kTabPlate,kGameFont,L"StaticMesh /Engine/BasicShapes/Cylinder.Cylinder"})asset(n);}site.on(g.pawn);site.step(t);steps.at("building the camp");}
+void campAhead(double t){static Obj*for_=nullptr;static double at=0;if(!g.active||!alive(g.pawn)||cfg.menu_vr<=0){if(!g.pawn)for_=nullptr;return;}if(for_!=g.pawn){for_=g.pawn;at=t+4;}if(t<at||tickNo%3||pHidden.b(g.pawn))return;steps.at("menus");static bool art=false;if(!art){art=true;for(auto*n:{kTabPic[0],kTabPic[1],kTabPlate,kGameFont,L"StaticMesh /Engine/BasicShapes/Cylinder.Cylinder"})asset(n);}site.on(g.pawn,false,t);site.step(t);steps.at("building the camp");}
 float menuAspect(){float uw=P->vr->get_ui_width?(float)P->vr->get_ui_width():0,uh=P->vr->get_ui_height?(float)P->vr->get_ui_height():0;return uw>0&&uh>0?uw/uh:1.78f;}
 // once per tick, whether or not you are in the game proper
 void menuStep(double t,float dt){auto&m=menu_;ownStep(t);
@@ -69,10 +69,10 @@ void menuStep(double t,float dt){auto&m=menu_;ownStep(t);
   UEVR_Vector3f o;UEVR_Quaternionf ro_;P->vr->get_standing_origin(&o);P->vr->get_rotation_offset(&ro_);auto xp_=[](UEVR_Vector3f v){return V3{-v.z,v.x,v.y};};auto xq_=[](UEVR_Quaternionf q){return norm(Q{q.z,-q.x,-q.y,q.w});};V3 org=xp_(o);Q U=xq_(ro_);
   {const float cm=100*worldScale;m.viewAt=m.at+rot(m.UR,org-m.orgR)*cm;m.viewYaw=headingYaw(norm(m.UR*inv(U)))/DEG;}
   // --- the camp. It is there already, only hidden; if a menu opens before that, the picture stays black until it is, for three seconds at most
-  if(host){site.on(host);for(int i=0;i<(m.room?1:6)&&site.step(t);i++){}bool bad=site.phase==Site::Bad,late=t-m.since>3;
-    if(!m.placed&&!bad&&!(site.ready()||(late&&site.usable()))){if(late)dip.to(0,.28f);/* the menu is there meanwhile, in the world */}
+  if(host){const bool main=!g.pawn;site.on(host,main,t);for(int i=0;i<6&&site.step(t);i++){}bool bad=site.phase==Site::Bad,lit=!main||sky.step(t,host,places.get(true,t).p.hour),late=t-m.since>(main?6:3);
+    if(!m.placed&&!bad&&!((site.ready()&&lit)||(late&&site.usable()))){if(late)dip.to(0,.28f);/* the menu is there meanwhile, in the world */}
     else if(!m.placed&&!bad&&!dip.dark())dip.to(1,.10f);
-    else if(!m.placed){m.placed=true;if(Obj*r=pRoot.get<Obj*>(host);r&&!bad){m.at=clearSky(getWT(r).p+V3{0,0,50000});site.open(m.at,m.eye*100,m.camp,camp::spread(cfg.menu_distance,cfg.menu_size,menuAspect()),worldScale);m.room=true;m.viewAt=m.at+rot(m.UR,org-m.orgR)*(100*worldScale);}dip.to(0,.28f);}
+    else if(!m.placed){m.placed=true;if(main){/* the sun has only just come */float y=sunYaw();m.UR=norm(yawQ(y-m.camp)*m.UR);m.camp=y;}if(Obj*r=pRoot.get<Obj*>(host);r&&!bad){m.at=clearSky(getWT(r).p+V3{0,0,50000});site.open(m.at,m.eye*100,m.camp,scn::spread(cfg.menu_distance,cfg.menu_size,menuAspect()),worldScale);m.room=true;m.viewAt=m.at+rot(m.UR,org-m.orgR)*(100*worldScale);}dip.to(0,.28f);}
     if(m.room)site.live(t);}
   // --- pointing
   HWND w=m.wnd=gameWindow();RECT rc{};if(w)GetClientRect(w,&rc);float W=(float)(rc.right-rc.left),H=(float)(rc.bottom-rc.top);float uw=0,uh=0;if(P->vr->get_ui_width&&P->vr->get_ui_height){uw=(float)P->vr->get_ui_width();uh=(float)P->vr->get_ui_height();}float asp=uw>0&&uh>0?uw/uh:H>0?W/H:1.78f;

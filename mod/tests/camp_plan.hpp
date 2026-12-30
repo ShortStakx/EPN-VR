@@ -2,7 +2,7 @@
 // what stands where, how big, and how it moves. No engine in here, so the tests and the preview tool (tests/camp_view.cpp) use the same plan as the game.
 // Measures are centimetres. Forward (x) is towards the menu, y is to the right, z is up, 0 is the ground under your feet.
 #pragma once
-#include "vmath.hpp"
+#include "../src/vmath.hpp"
 #include <vector>
 #include <cstdint>
 namespace camp {

@@ -29,6 +29,7 @@ struct FILETIME{int64_t t=0;};struct WIN32_FILE_ATTRIBUTE_DATA{FILETIME ftLastWr
 inline std::string nar(const wchar_t*w){std::string s;for(;*w;w++)s+=*w==L'\\'?'/':(char)*w;return s;}
 inline int GetFileAttributesExW(const wchar_t*p,int,WIN32_FILE_ATTRIBUTE_DATA*a){struct stat s;if(stat(nar(p).c_str(),&s))return 0;a->ftLastWriteTime.t=s.st_mtim.tv_sec*1000000000ll+s.st_mtim.tv_nsec;return 1;}
 inline int CompareFileTime(FILETIME*a,FILETIME*b){return a->t<b->t?-1:a->t>b->t;}
+inline int DeleteFileW(const wchar_t*p){return !remove(nar(p).c_str());}
 inline FILE*_wfopen(const wchar_t*p,const wchar_t*m){return fopen(nar(p).c_str(),nar(m).c_str());}
 #define INVALID_HANDLE_VALUE ((HANDLE)-1)
 #define FILE_MAP_ALL_ACCESS 1
