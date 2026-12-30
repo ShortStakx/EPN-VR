@@ -15,7 +15,9 @@ echo "the mod"
 mkdir -p mod/profile/plugins && cp mod/epnvr.dll mod/profile/plugins/
 
 echo "unpacker"
-(cd unpacker/third_party/oodledec && RUSTC_BOOTSTRAP=1 RUSTFLAGS="--remap-path-prefix=$(pwd)=oodledec --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=rustup" cargo ${RUST_TOOLCHAIN:++$RUST_TOOLCHAIN} build --release --locked -Z build-std=std,panic_abort --target x86_64-pc-windows-gnu)
+B="$(mktemp -d)"; printf '#!/bin/sh\nexec python3 -m ziglang dlltool "$@"\n' > "$B/x86_64-w64-mingw32-dlltool"; chmod +x "$B/x86_64-w64-mingw32-dlltool"; export PATH="$B:$PATH"   # Rust asks for this tool by name; zig has it
+SYS="$(rustc ${RUST_TOOLCHAIN:++$RUST_TOOLCHAIN} --print sysroot)"
+(cd unpacker/third_party/oodledec && RUSTC_BOOTSTRAP=1 RUSTFLAGS="--remap-path-prefix=$(pwd)=oodledec --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=rustup --remap-path-prefix=$SYS=rustup/toolchains/stable-x86_64-unknown-linux-gnu" cargo ${RUST_TOOLCHAIN:++$RUST_TOOLCHAIN} build --release --locked -Z build-std=std,panic_abort --target x86_64-pc-windows-gnu)
 (cd unpacker && $Z rc /:auto-includes gnu /fo unp.res -- unpacker.rc && $Z c++ $T $V -O2 -w -s -Wl,--subsystem,windows -municode src/unpacker.cpp unp.res -o "EPN-VR Unpacker.exe" third_party/oodledec/target/x86_64-pc-windows-gnu/release/liboodledec.a -lole32 -lshell32 -luser32 -luuid -ladvapi32 -lws2_32 -luserenv -lntdll -lbcrypt -lapi-ms-win-core-synch-l1-2-0)
 
 echo "launcher"
