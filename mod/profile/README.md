@@ -1,4 +1,4 @@
-# EPN-VR 1.6.1 for Echo Point Nova
+# EPN-VR 1.6.2 for Echo Point Nova
 
 By **Stak Creations**. Unofficial fan mod, not connected with the makers of the game.
 
