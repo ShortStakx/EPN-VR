@@ -1,0 +1,43 @@
+// The engine side of moves.hpp: the pickaxe in your hand, guns on your hips, the real hoverboard, and the gun as a solid thing.
+// Included by plugin.cpp inside its namespace, after deep.hpp.
+inline Fn fTryEquip{&cHuman,L"TryEquip"},fHideAct{&cActor,L"SetActorHiddenInGame"};inline Prop pHidden{&cActor,L"bHidden",0},pNoSee{&cPrim,L"bOwnerNoSee",0};
+void kidsOf(Obj*root,std::vector<Obj*>&out,size_t cap_=48){out.assign(1,root);int o=pAttKids.offset();if(o<=0)return;for(size_t i=0;i<out.size()&&out.size()<cap_;i++){auto*k=(TArr*)((uint8_t*)out[i]+o);if(k->num<=0||k->num>64||!readable(k->data,8*k->num))continue;for(int j=0;j<k->num&&out.size()<cap_;j++)if(Obj*x=((Obj**)k->data)[j])out.push_back(x);}}
+
+// ---------------------------------------------------------------- the pickaxe: out while you hold the button, away when you let go
+struct Axe{Obj*c=nullptr,*owner=nullptr,*mesh=nullptr;std::vector<Obj*> mats;Obj*own=nullptr;float ownS=1;std::string from;Q turn;V3 grip;float s=1.2f;bool out=false;}axe;std::atomic<bool> axeAsk{false};
+// upgraded pickaxes and hammers look different: the first time the game shows one, that is the one you carry from then on
+void axeLearn(){if(!gun.root||gun.weapon||axe.from==gun.key)return;std::vector<Obj*> q;kidsOf(gun.root,q,12);for(Obj*x:q)if(isA(x,cSMC.get()))if(Obj*m=pStatic.get<Obj*>(x)){axe.from=gun.key;axe.own=m;track(m);axe.ownS=clampf(getWT(x).s,.3f,3);axe.mats.clear();struct{int n;}n{0};fNumMat.call(x,&n);for(int i=0;i<n.n&&i<8;i++){struct{int i;int pad;Obj*m;}a{i,0,nullptr};fGetMat.call(x,&a);if(a.m)track(a.m);axe.mats.push_back(a.m);}axe.mesh=nullptr;return;}}
+bool axeShow(bool want,V3 palmW,Q hand){if(axe.owner!=g.pawn){axe.c=axe.mesh=nullptr;axe.owner=g.pawn;}if(!want){if(axe.out){axe.out=false;if(alive(axe.c))show(axe.c,false);}return false;}
+  Obj*m=alive(axe.own)?axe.own:asset(L"StaticMesh /Game/Ents/SM_Pickaxe.SM_Pickaxe");if(!m)return false;if(!alive(axe.c)){axe.c=addComp(g.pawn,cSMC);if(!axe.c)return false;track(axe.c);visNow.erase(axe.c);bool1(fShadow,axe.c,false);struct{uint8_t v;uint8_t pad[7];}nc{0,{}};fColl.call(axe.c,&nc);axe.mesh=nullptr;}
+  if(axe.mesh!=m){axe.mesh=m;struct{Obj*m;bool r;uint8_t pad[7];}a{m,false,{}};fSetSM.call(axe.c,&a);for(size_t i=0;i<axe.mats.size();i++)if(alive(axe.mats[i])){struct{int i;int pad;Obj*m;}b{(int)i,0,axe.mats[i]};fSetMat.call(axe.c,&b);}
+    // the handle is the longest side, the head sits at its far end and points along the second longest
+    V3 c{0,0,15},h{25,3.3f,40.5f};int o=pBounds.offset();if(o>0){auto*e=(V3*)((uint8_t*)m+o);if(finite(e[0])&&finite(e[1])&&len(e[1])>5&&len(e[1])<500){c=e[0];h=e[1];}}float H[3]={h.x,h.y,h.z},C[3]={c.x,c.y,c.z};int lg=H[0]>H[1]?(H[0]>H[2]?0:2):(H[1]>H[2]?1:2),a1=(lg+1)%3,a2=(lg+2)%3,hd=H[a1]>=H[a2]?a1:a2;auto unitOf=[](int i,float s){V3 v;(i==0?v.x:i==1?v.y:v.z)=s;return v;};float sg=C[lg]>=0?1.f:-1.f;V3 up=unitOf(lg,sg),fw=unitOf(hd,1);
+    axe.turn=basisXZ(fw,up);axe.grip=up*(sg*C[lg]-H[lg]*.62f);axe.s=axe.ownS>.31f&&alive(axe.own)?axe.ownS:1.2f;}
+  Q r=norm(hand*inv(axe.turn));setWT(axe.c,T{r,palmW-rot(r,axe.grip)*axe.s,axe.s});show(axe.c,true);axe.out=true;return true;}
+
+// ---------------------------------------------------------------- holsters
+Holsters hol;std::vector<Obj*> rack;int heldIx=-1;double rackT=-9;struct Worn{Obj*a=nullptr;bool wasHidden=false;std::vector<Obj*> seen;bool on=false;}worn[2];
+void hideActor(Obj*a,bool h){bool1(fHideAct,a,h);}
+void wornOff(int i){auto&w=worn[i];if(w.on&&alive(w.a)){for(auto*c:w.seen)if(alive(c))bool1(fOwnerNoSee,c,true);if(w.wasHidden)hideActor(w.a,true);}w=Worn{};}
+void wornAll(){wornOff(0);wornOff(1);}
+void rackRead(double t){if(cfg.holsters<=0){if(!rack.empty()){rack.clear();hol=Holsters{};wornAll();}return;}if(t-rackT<.2)return;rackT=t;int o=pEquip.offset();heldIx=pEquipIx.get<int>(g.pawn,-1);std::vector<Obj*> now_;if(o>0){auto*a=(TArr*)((uint8_t*)g.pawn+o);if(a->num>0&&a->num<=12&&readable(a->data,8*a->num))for(int i=0;i<a->num;i++){Obj*x=((Obj**)a->data)[i];if(x&&!alive(x))track(x);now_.push_back(alive(x)&&isA(x,cWeapon.get())?x:nullptr);}}
+  if(now_!=rack){wornAll();rack=now_;bool small[12]={},there[12]={};for(size_t i=0;i<rack.size();i++)if(rack[i]){std::string n=weaponName(rack[i]);WClass c=classify(n);there[i]=c!=WClass::Melee;small[i]=c==WClass::Pistol||c==WClass::SMG||has(n,{"sawn"});}hol.assign(small,there,(int)rack.size());for(int p=0;p<Holsters::Places;p++)if(hol.gun[p]>=0)log("holster: %s has %s (slot %d)",Holsters::kName[p],weaponName(rack[hol.gun[p]]).c_str(),hol.gun[p]);}}
+bool drawSlot(int i){if(i<0||i>=(int)rack.size()||!alive(rack[i]))return false;struct{int i;bool r;uint8_t pad[3];}a{i,false,{}};bool ok=fTryEquip.call(g.pawn,&a);log("drawing slot %d, %s%s",i,weaponName(rack[i]).c_str(),ok&&a.r?"":" (the game said no)");rackT=-9;return ok&&a.r;}
+// the guns themselves, muzzle down at your hips. Only while you look that way
+void wornStep(V3 origin,V3 pelvis,float yaw,V3 headP,V3 look){for(int s=0;s<2;s++){int p=s?Holsters::HipR:Holsters::HipL,i=hol.gun[p];Obj*a=cfg.holster_show>0&&i>=0&&i!=heldIx&&i<(int)rack.size()?rack[i]:nullptr;auto&w=worn[s];V3 h=Holsters::hip(pelvis,yaw,s);bool sees=dot(look,unit(h-headP))>(w.on?.34f:.44f);if(w.a&&(w.a!=a||!sees))wornOff(s);if(!a||!sees||!alive(a))continue;Obj*r=pRoot.get<Obj*>(a);if(!r)continue;
+    if(!w.on){w.a=a;w.on=true;w.wasHidden=pHidden.b(a);std::vector<Obj*> q;kidsOf(r,q);for(auto*c:q)if(isA(c,cPrim.get())&&pNoSee.b(c)){track(c);w.seen.push_back(c);bool1(fOwnerNoSee,c,false);}if(w.wasHidden)hideActor(a,false);}
+    Q y=yawQ(yaw);Q R=norm(basisXZ(rot(y,{-.22f,0,-1}),rot(y,{1,0,-.22f}))*inv(basisXZ({0,1,0},{0,0,1})));V3 g_{-1,-4,-3};setWT(r,T{R,origin+h+rot(y,{0,s?1.5f:-1.5f,0})-rot(R,g_),1});}}
+
+// ---------------------------------------------------------------- the hoverboard you stand on. The one the flat game shows you is a tiny copy stuck to the camera
+Deck deck;struct BoardM{Obj*c=nullptr,*mini=nullptr;T rel;bool on=false,wasVis=false,noSee=false;Obj*was[4]={};int nm=0;Obj*paint=nullptr;}bdm;
+// The big board is the one other players see, and the game only keeps its colours right for them: on you it can stay black. The small one is yours and always right, so its paint goes on both
+Obj* matOf(Obj*c,int i){struct{int i;int pad;Obj*m;}a{i,0,nullptr};fGetMat.call(c,&a);return a.m;}
+void boardPaint(){if(!alive(bdm.c)||!alive(bdm.mini)||!isA(bdm.mini,cPrim.get()))return;struct{int n;}a{0},b{0};fNumMat.call(bdm.c,&a);fNumMat.call(bdm.mini,&b);int n=std::min({a.n,b.n,4});for(int i=0;i<n;i++){Obj*m=matOf(bdm.mini,i),*h=matOf(bdm.c,i);if(!m||m==h)continue;if(bdm.nm<=i){bdm.was[i]=h;bdm.nm=i+1;if(h)track(h);static bool said=false;if(!said){said=true;log("hoverboard: painted with %s (it had %s)",nameOf(m).c_str(),h?nameOf(h).c_str():"nothing");}}struct{int i;int pad;Obj*m;}s{i,0,m};fSetMat.call(bdm.c,&s);}}
+void boardUnpaint(){if(alive(bdm.c))for(int i=0;i<bdm.nm;i++)if(alive(bdm.was[i])){struct{int i;int pad;Obj*m;}s{i,0,bdm.was[i]};fSetMat.call(bdm.c,&s);}bdm.nm=0;}
+void boardOff(){if(bdm.on){boardUnpaint();if(alive(bdm.c)){if(alive(g.mesh))setWT(bdm.c,getWT(g.mesh)*bdm.rel);if(!bdm.wasVis)visible(bdm.c,false);if(bdm.noSee)bool1(fOwnerNoSee,bdm.c,true);}if(alive(bdm.mini))bool1(fMainPass,bdm.mini,true);}bdm=BoardM{};}
+void boardStep(V3 origin){if(deck.w<=0||cfg.board_legs<=0||!bodyOk){boardOff();return;}if(!bdm.on){Obj*c=pBoard.get<Obj*>(g.pawn);if(!c||!isA(c,cPrim.get()))return;track(c);bdm.c=c;bdm.mini=pFPBoard.get<Obj*>(g.pcm);if(bdm.mini){track(bdm.mini);bool1(fMainPass,bdm.mini,false);}bdm.rel=inv(getWT(g.mesh))*getWT(c);bdm.wasVis=pVis.b(c);bdm.noSee=pNoSee.b(c);bdm.on=true;boardPaint();visible(c,true);if(bdm.noSee)bool1(fOwnerNoSee,c,false);static bool said=false;if(!said){said=true;log("hoverboard: the full size one is under your feet, %.0f%% of the game's length",cfg.board_size*100);}}
+  if(!alive(bdm.c)){bdm=BoardM{};return;}if(tickNo%45==0){boardPaint();visible(bdm.c,true);if(alive(bdm.mini))bool1(fMainPass,bdm.mini,false);}T w=deck.board;w.p+=origin;w.s*=std::max(.05f,sstep(0,1,deck.w));setWT(bdm.c,w);}
+
+// ---------------------------------------------------------------- the gun as a solid thing
+GunBody gbody;std::string gbKey;
+void gunShape(const Heft&hf){bool mag=!kit.magPart.empty()&&kit.seatOk&&kit.kind==RKind::Mag&&(!manualOn||rel.mag==Reload::Seated);char b[96];snprintf(b,96,"%s|%d|%.0f",gun.key.c_str(),mag,gun.barrel);if(gbKey==b)return;gbKey=b;V3 mz=rot(inv(gun.M),gun.muzzle-gun.palmR)*gun.scale,mg=rot(inv(gun.M),kit.seat.p-gun.palmR)*gun.scale;Q t=gbody.turn;V3 s=gbody.slide;gbody.shape(gun.barrel,clampf(mz.z,-4,14),hf.stock>0?21.f:0,mag?clampf(-mg.z+7,0,24):0,clampf(mg.x,-25,25));gbody.turn=t;gbody.slide=s;}

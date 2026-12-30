@@ -1,0 +1,20 @@
+name: Build the launcher
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install ziglang==0.17.1
+      - run: rustup toolchain install 1.100.1 --profile minimal --component rust-src
+      - run: RUST_TOOLCHAIN=1.100.1 sh build.sh
+      - name: Tests
+        run: |
+          cd mod
+          for t in bind senses weight reload physics; do g++ -std=c++20 -O2 -w -include algorithm tests/${t}_test.cpp -o /tmp/$t && /tmp/$t > /tmp/$t.txt || { cat /tmp/$t.txt; exit 1; }; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EPN-VR Launcher
+          path: EPN-VR Launcher.exe

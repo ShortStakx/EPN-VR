@@ -1,0 +1,7 @@
+*.exe
+*.dll
+*.res
+*.pdb
+*.lib
+*.o
+target/
