@@ -432,7 +432,7 @@ void onEvent(const char*n,const char*d){if(!n||!d)return;if(!strcmp(n,"epnvr.get
 extern "C" __declspec(dllexport) void uevr_plugin_required_version(UEVR_PluginVersion*v){v->major=UEVR_PLUGIN_VERSION_MAJOR;v->minor=UEVR_PLUGIN_VERSION_MINOR;v->patch=UEVR_PLUGIN_VERSION_PATCH;}
 extern "C" __declspec(dllexport) bool uevr_plugin_initialize(const UEVR_PluginInitializeParam*p){
   P=p;wchar_t b[1024]={0};p->functions->get_persistent_dir(b,1023);dir=b;logf_=_wfopen((dir+L"\\epnvr_log.txt").c_str(),L"w");
-  wchar_t exe[MAX_PATH]={0};GetModuleFileNameW(nullptr,exe,MAX_PATH);bool right=wcsstr(exe,L"Greylock")!=nullptr;log("EPN-VR 1.6.2, UEVR plugin API %d.%d, exe %ls",p->version->major,p->version->minor,exe);
+  wchar_t exe[MAX_PATH]={0};GetModuleFileNameW(nullptr,exe,MAX_PATH);bool right=wcsstr(exe,L"Greylock")!=nullptr;log("EPN-VR 1.6.3, UEVR plugin API %d.%d, exe %ls",p->version->major,p->version->minor,exe);
   if(!right){log("this is not Echo Point Nova, staying idle");return true;}
   if(!pe.init((const uint8_t*)GetModuleHandleW(nullptr))){log("could not read the game's executable layout");return true;}
   loadCfg(true);p->sdk->callbacks->on_pre_engine_tick(onPreTick);p->sdk->callbacks->on_pre_calculate_stereo_view_offset(onView);p->callbacks->on_xinput_get_state(onPad);p->callbacks->on_custom_event(onEvent);return true;}
