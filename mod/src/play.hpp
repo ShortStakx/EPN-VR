@@ -37,8 +37,11 @@ void boardPaint(){if(!alive(bdm.c)||!alive(bdm.mini)||!isA(bdm.mini,cPrim.get())
 void hidGame(Obj*o,bool hide){if(!o)return;if(!alive(o))track(o);if(!alive(o)||pHidGame.b(o)==hide)return;struct{bool h,k;uint8_t pad[6];}a{hide,false,{}};fHidGame.call(o,&a);}
 inline Prop pFPStick{&cGLPCM,L"MyFirstPersonStickers",0x2e68},pStick{&cHuman,L"MyStickers",0xc08},pStickData{&cHuman,L"Stickers",0xbf8};inline Fn fStick{&cHuman,L"OnRep_Stickers"},fSetStick{&cHuman,L"Server_SetStickers"},fNoDecal{&cPrim,L"SetReceivesDecals"};
 template<class F>void eachOf(const TArr&a,F f){if(!a.data||a.num<=0||a.num>400)return;for(int i=0;i<a.num;i++)if(Obj*o=((Obj**)a.data)[i])f(o);}
-bool miniHid=false,legsHid=false;
-void miniHide(bool mini,bool legs){if(!g.pcm)return;if(mini||miniHid){hidGame(pFPBoard.get<Obj*>(g.pcm),mini);if(mini!=miniHid||tickNo%15==0)eachOf(pFPStick.get<TArr>(g.pcm),[&](Obj*o){hidGame(o,mini);});}if(legs||legsHid)hidGame(pFPLegs.get<Obj*>(g.pcm),legs);miniHid=mini;legsHid=legs;}
+bool miniHid=false,legsHid=false;std::vector<Obj*> miniKids;   // what hangs on the small board: heat shimmer, sparks, lights
+inline bool dollLike(Obj*o){bool r=false;eachOf(pFPStick.get<TArr>(g.pcm),[&](Obj*x){r|=x==o;});return r;}   // stickers are looked after on their own
+void miniHide(bool mini,bool legs){if(!g.pcm)return;if(mini||miniHid){hidGame(pFPBoard.get<Obj*>(g.pcm),mini);if(mini!=miniHid||tickNo%15==0)eachOf(pFPStick.get<TArr>(g.pcm),[&](Obj*o){hidGame(o,mini);});}if(legs||legsHid)hidGame(pFPLegs.get<Obj*>(g.pcm),legs);
+  if(mini){if(tickNo%5==0||miniKids.empty())if(Obj*b=pFPBoard.get<Obj*>(g.pcm)){std::vector<Obj*> q;kidsOf(b,q,120);for(size_t i=1;i<q.size();i++){Obj*o=q[i];if(o==pFPLegs.get<Obj*>(g.pcm)||pHidGame.b(o)||dollLike(o))continue;hidGame(o,true);if(std::find(miniKids.begin(),miniKids.end(),o)==miniKids.end())miniKids.push_back(o);}static size_t said=0;if(miniKids.size()>said){said=miniKids.size();std::string n;for(auto*o:miniKids)if(alive(o))n+=" "+nameOf(o);log("small board: also hidden%s",n.c_str());}}}
+  else{for(auto*o:miniKids)if(alive(o))hidGame(o,false);miniKids.clear();}miniHid=mini;legsHid=legs;}
 // Your stickers. The game puts them on the small board only, and on the big one only for other players. The same call it uses for those puts yours on too
 void boardStickers(){static Obj*asked=nullptr;TArr d=pStickData.get<TArr>(g.pawn);
   if(d.num<=0&&asked!=g.pawn&&pFPStick.get<TArr>(g.pcm).num>0){asked=g.pawn;Obj*l=cdo(cSSL),*k=cProg.get();struct{Obj*ctx,*k,*r;}a{g.pawn,k,nullptr};if(l&&k&&fSubsys.call(l,&a)&&a.r){TArr s{};callInst(a.r,L"GetStickerSaves",&s);if(s.data&&s.num>0)fSetStick.call(g.pawn,&s);d=pStickData.get<TArr>(g.pawn);}}

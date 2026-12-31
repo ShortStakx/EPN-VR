@@ -27,17 +27,10 @@ void tickSounds(double t){for(size_t i=0;i<later.size();){Later l=later[i];if(pl
 void playClip(const Kit&k,int i,V3 at,float vol,float pitch){float v=cfg.reload_sound*vol;if(v<=0)return;const Clip&c=k.snd[i];if(c.ok()&&playCue(c.cue,at,c.at,c.len,v,pitch))return;
   static const char*const fb[ClipCount]={"Weapons/SC_WEP_Unholster.SC_WEP_Unholster","Weapons/SC_WEP_Holster.SC_WEP_Holster","Weapons/SC_WEP_Click.SC_WEP_Click","Weapons/SC_WEP_Click.SC_WEP_Click","Weapons/SC_WEP_Click.SC_WEP_Click"};playCue(std::string("/Game/LowPolyShooterPack/Audio/Cues/")+fb[i],at,0,.4f,v,pitch);}   // nothing known for this gun: a plain handling sound the game always has loaded
 void fetchClips(const Kit&k){auto want=[](const std::string&c){if(c.empty())return;std::wstring w(c.begin(),c.end());asset(L"SoundCue "+w);asset(L"SoundWave "+w);};for(auto&c:k.snd)want(c.cue);for(auto*c:{"SC_WEP_Unholster","SC_WEP_Holster","SC_WEP_Click","SC_WEP_Fire_Empty"})want(std::string("/Game/LowPolyShooterPack/Audio/Cues/Weapons/")+c+"."+c);}
-// A pump that is part of the recording of the shot: you work the pump yourself, so in your hands the shot is only the shot. The recording itself is not touched, its volume in the mix is
+// The game's own pump after a shot has a sound, right behind the bang. You work the pump yourself, so that one recording is silent while you do; yours are others
 struct Hush{Obj*o;float*v;float was;};std::vector<Hush> hushed;
-void rackInShot(const Kit&k,bool on){static Obj*done=nullptr;static bool said=false;auto alive_=[](Hush&h){return alive(h.o);};
-  if(!on||(done&&!alive(done))){for(auto&h:hushed)if(alive_(h))*h.v=h.was;hushed.clear();done=nullptr;if(!on)return;}
-  if(k.weapon!="BP_LPSP_WEP_Shotgun_01_C"||done)return;Obj*cue=asset(L"SoundCue /Game/Warfare_SFX_Bundle/Gun_Sound_Essentials/Wavs/Shotgun_Shot_01__No_Sweep__Cue.Shotgun_Shot_01__No_Sweep__Cue");if(!cue)return;done=cue;
-  auto at=[](Obj*o,const wchar_t*n)->void*{auto*p=(UEVR_FPropertyHandle)findUp(cls(o),n,false);return p?(uint8_t*)o+P->sdk->fproperty->get_offset(p):nullptr;};std::string all;
-  auto walk=[&](auto&self,Obj*n,int deep)->int{if(!n||deep>12)return 0;int r=0;   // 1: only a pump down there, 2: something else as well
-    if(void*w=at(n,L"SoundWave")){std::string q=nameOf(*(Obj**)w);all+=" "+(q.empty()?nameOf(n):q);r|=has(q,{"cock","pump","bolt","rack","slide","reload"})?1:2;}
-    if(void*c=at(n,L"ChildNodes")){TArr a=*(TArr*)c;void*v=at(n,L"InputVolume");if(a.data&&a.num>0&&a.num<64)for(int i=0;i<a.num;i++){int q=self(self,((Obj**)a.data)[i],deep+1);TArr va=v?*(TArr*)v:TArr{};if(q==1&&va.data&&i<va.num){track(n);float*f=(float*)va.data+i;hushed.push_back({n,f,*f});*f=0;all+="(quiet)";}else r|=q;}}
-    return r;};
-  if(void*f=at(cue,L"FirstNode"))walk(walk,*(Obj**)f,0);if(!said){said=true;log("shotgun shot is made of:%s",all.empty()?" nothing readable":all.c_str());}}
+void rackInShot(const Kit&k,bool on){on=on&&k.weapon=="BP_LPSP_WEP_Shotgun_01_C";if(!on||(!hushed.empty()&&!alive(hushed[0].o))){for(auto&h:hushed)if(alive(h.o))*h.v=h.was;hushed.clear();if(!on)return;}
+  if(!hushed.empty())return;Obj*cue=asset(L"SoundCue /Game/Sound/Guns/870/Remington_870_12GA_-_2_pump_2_Cue.Remington_870_12GA_-_2_pump_2_Cue");if(!cue)return;auto*p=(UEVR_FPropertyHandle)findUp(cls(cue),L"VolumeMultiplier",false);if(!p)return;float*v=(float*)((uint8_t*)cue+P->sdk->fproperty->get_offset(p));hushed.push_back({cue,v,*v});*v=0;static bool said=false;if(!said){said=true;log("shotgun: the game's own pump sound is off, yours is heard");}}
 // The recordings the game plays with its own reload animations. The table they were first read from is a leftover it does not use
 void gameClips(Kit&k){struct Row{const char*gun,*out,*in,*back,*home,*shell;};
 #define G870 "/Game/Sound/Guns/870/"
