@@ -2,9 +2,9 @@
 
 Full-body VR for [Echo Point Nova](https://store.steampowered.com/app/1836730/). By Stak Creations. Unofficial fan mod, not connected with the makers of the game.
 
-**Download:** [epn-vr.netlify.app](https://epn-vr.netlify.app)
+**Download:** [Releases](https://github.com/ShortStakx/EPN-VR/releases/latest) or [epn-vr.netlify.app](https://epn-vr.netlify.app)
 
-This is the source of the launcher on that page, version 1.8, and of everything inside it. Controls and settings are in [mod/profile/README.md](mod/profile/README.md).
+This is the source of the launcher, version 1.8.1, and of everything inside it. Controls and settings are in [mod/profile/README.md](mod/profile/README.md).
 
 ## Why does my antivirus complain?
 
@@ -26,7 +26,7 @@ It does not ask for administrator rights, collect anything about you, or change 
 
 ## Check it yourself
 
-`latest.json` on the website gives the SHA-256 of the current download. Compare it with yours:
+Every release lists the SHA-256 of its launcher, and `latest.json` on the website gives it for the download there. Compare it with yours:
 
 ```
 certutil -hashfile "EPN-VR-Launcher.exe" SHA256
