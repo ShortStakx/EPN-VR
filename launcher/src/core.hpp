@@ -19,7 +19,7 @@
 #include "../assets/stb_image.h"
 namespace core {
 namespace fs=std::filesystem;using S=std::string;using W=std::wstring;
-constexpr const char*kModVersion="1.8.3";constexpr const wchar_t*kExe=L"Greylock-Win64-Shipping.exe";constexpr const wchar_t*kProfile=L"Greylock-Win64-Shipping";constexpr int kApp=1836730;constexpr uint64_t kTestedSize=95904768;
+constexpr const char*kModVersion="1.8.4";constexpr const wchar_t*kExe=L"Greylock-Win64-Shipping.exe";constexpr const wchar_t*kProfile=L"Greylock-Win64-Shipping";constexpr int kApp=1836730;constexpr uint64_t kTestedSize=95904768;
 #ifndef UEVR_URL
 #define UEVR_URL L"https://github.com/praydog/UEVR-nightly/releases/download/nightly-01143-4ee5c6b6162dee2291fc75f9dfc57667f6d45a2d/uevr.zip"
 #endif

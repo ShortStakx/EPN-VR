@@ -19,12 +19,18 @@ inline Tier tierOf(const std::string&n,int mb){auto has=[&](std::initializer_lis
   if(has({"RTX 3050","RTX 2050","RTX 2060","RTX 3060 Laptop","RTX 4050","RTX 5050","GTX 166","GTX 1070","GTX 1080","RX 56","RX 57","RX 66","RX 76"}))return Tier::Mid;
   if(has({"RTX 30","RTX 40","RTX 50","RTX 2070","RTX 2080","RX 67","RX 68","RX 69","RX 77","RX 78","RX 79","RX 90"}))return Tier::High;return mb>=11000?Tier::High:mb>0?Tier::Mid:Tier::Low;}
 // Pixels of both eyes together worth handing to the headset, and the render scale that gives them. 0: no limit
-inline double eyeBudget(Tier t,const std::string&n,int mb){if(t==Tier::Low)return 4.5e6;if(t==Tier::Mid)return mb>7000?6.5e6:5.5e6;for(auto*x:{"3090","4080","4090","5070 Ti","5080","5090","7900","9070"})if(n.find(x)!=std::string::npos)return 0;return 11e6;}
+inline double eyeBudget(Tier t,const std::string&n,int mb){if(t==Tier::Low)return 3.4e6;if(t==Tier::Mid)return mb>7000?6.2e6:4.8e6;/* most of what this game costs goes by the size of the finished picture, not by the size it is drawn at */for(auto*x:{"3090","4080","4090","5070 Ti","5080","5090","7900","9070"})if(n.find(x)!=std::string::npos)return 0;return 11e6;}
 inline float eyeScale(double both,unsigned w,unsigned h){double n=2.*w*h;return both<=0||n<=0?0:(float)std::clamp(std::round(std::sqrt(both/n)*50)/50,.4,1.);}
 // Room for textures: what is left of the card's memory after the eye buffers, the headset's own share and Windows
 inline int texturePool(int mb){return mb>0?std::clamp((int)(mb*.35)-400,700,3000):0;}
 // ---------------------------------------------------------------- steps from full quality down to the lowest resolution, cheap to see first
-enum Cut{CutGlass=1,CutSparks=2,CutEdges=4,CutClouds=8};
+enum Cut{CutGlass=1,CutSparks=2,CutEdges=4,CutClouds=8,CutFar=16,CutFar2=32};   // CutFar: simpler things in the distance
+// The engine picks a model's detail by how much of the view it fills. A headset sees twice as much at once as a flat screen, so everything counts as half the size and turns crude far too near.
+// This is by how much: the headset's lens against the flat game's own picture (100 degrees across, 16:9)
+inline float lensShare(float m00,float m11){const float flat=.745f,h=.5f*std::max(m00,m11);return h>.15f&&h<2.5f?std::clamp(h/flat,.4f,1.f):.58f;}
+struct Detail{float mesh=1,plants=1,people=1,reach=1,tiny=.0002f;};   // engine values: mesh above 1 is cruder, plants and reach below 1 are cruder, tiny: plants smaller than this part of the view are left out
+inline Detail detailFor(Tier t,int preset,unsigned cuts,int cpu,float boost,float lens){float c=preset>1||t==Tier::Low?2.0f:preset==1||t==Tier::Mid?1.5f:1.28f;if(cuts&CutFar)c*=1.25f;if(cuts&CutFar2)c*=1.3f;c*=1+.28f*cpu;c*=boost<=1?.7f+.3f*boost:1+.4f*(boost-1);
+  Detail d;d.mesh=std::clamp(lens*c,.45f,3.f);d.plants=std::clamp(1/(lens*c),.35f,2.f);d.people=std::clamp(1.3f/c,.35f,1.f);d.reach=std::clamp((t==Tier::Low||preset>1?.75f:t==Tier::Mid||preset==1?.92f:1.f)*(cuts&CutFar2?.88f:1.f)*(1-.12f*cpu),.5f,1.f);d.tiny=(t==Tier::Low||preset>1?.0012f:t==Tier::Mid||preset==1?.0006f:.0003f)*(1+cpu);return d;}
 struct Rung{float scale;unsigned cuts;double cost;};
 struct LadderWant{Tier tier=Tier::Mid;bool cuts=true,edges=false,dlss=false;int lo=70;bool operator==(const LadderWant&)const=default;};
 inline std::vector<Rung> makeLadder(const LadderWant&w){std::vector<Rung>o;double fx=1;unsigned c=0;auto px=[](float s){return .25+.75*s*s/1e4;};   // a quarter of the frame does not care about resolution
@@ -32,7 +38,7 @@ inline std::vector<Rung> makeLadder(const LadderWant&w){std::vector<Rung>o;doubl
   if(w.cuts){c|=CutGlass;fx*=.97;add();c|=CutSparks;fx*=.97;add();}
   if(w.edges&&!w.dlss){c|=CutEdges;fx*=.93;add();c&=~CutEdges;fx/=.93;}   // the engine centres it on the full picture, so it only fits at 100 %
   if(w.dlss){s=58;add();s=50;add();return o;}
-  for(int v=w.edges?90:95;v>=std::max(50,w.lo);v-=5){s=(float)v;if(v==80&&w.cuts&&w.tier!=Tier::High){c|=CutClouds;fx*=.97;}add();}
+  for(int v=w.edges?90:95;v>=std::max(50,w.lo);v-=5){s=(float)v;if(v==85&&w.cuts){c|=CutFar;fx*=.97;}if(v==70&&w.cuts){c|=CutFar2;fx*=.96;}if(v==80&&w.cuts&&w.tier!=Tier::High){c|=CutClouds;fx*=.97;}add();}
   if(o.back().scale>w.lo){s=(float)w.lo;add();}return o;}
 // ---------------------------------------------------------------- the controller
 // One look at the game every half second
@@ -49,7 +55,7 @@ struct Pilot{std::vector<Rung> r;int at=0;float hz=72;int goal=1;double wait=4,c
     since+=k.sec;if(k.frames<8||r.empty())return false;if(k.worst>.12){skip=std::max(skip,1.);return false;}if(skip>0){skip-=k.sec;return false;}
     double share=(double)k.late/k.frames,ms=k.sec*1000/k.frames;bool late=share>.12;
     bound=k.gpu>=0&&k.gpu>=.85*std::min(ms,goalMs())?"graphics card":k.cpu>.75*std::min(ms,goalMs())?"processor":late?k.gpu>=0?"headset timing or short stalls":"unknown":"nothing, on time";
-    if(late&&k.gpu>=0&&k.gpu<.85*budget(k)&&k.cpu>.7*goalMs()){cpuBad+=k.sec;cpuGood=0;if(cpuBad>3&&cpuLevel<2){cpuLevel++;cpuBad=0;}}else{cpuBad=0;if(!late&&k.cpu>=0&&k.cpu<.55*goalMs()){if((cpuGood+=k.sec)>40&&cpuLevel>0){cpuLevel--;cpuGood=0;}}else cpuGood=0;}
+    if(late&&k.gpu>=0&&k.gpu<.85*budget(k)&&k.cpu>.7*goalMs()){cpuBad+=k.sec;cpuGood=0;if(cpuBad>3&&cpuLevel<3){cpuLevel++;cpuBad=0;}}else{cpuBad=0;if(!late&&k.cpu>=0&&k.cpu<.55*goalMs()){if((cpuGood+=k.sec)>40&&cpuLevel>0){cpuLevel--;cpuGood=0;}}else cpuGood=0;}
     if(k.gpu<0)return blind(share,k.sec);
     load=k.gpu/std::max(1.,budget(k));
     // The lowest picture and still too slow: a steady rate one step down, with a sharp picture, beats a blurred one that misses its beat all the time
