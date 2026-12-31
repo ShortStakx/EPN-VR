@@ -4,7 +4,7 @@ Full-body VR for [Echo Point Nova](https://store.steampowered.com/app/1836730/).
 
 **Download:** [Releases](https://github.com/ShortStakx/EPN-VR/releases/latest) or [epn-vr.netlify.app](https://epn-vr.netlify.app)
 
-This is the source of the launcher, version 1.8.1, and of everything inside it. Controls and settings are in [mod/profile/README.md](mod/profile/README.md).
+This is the source of the launcher, version 1.8.2, and of everything inside it. Controls and settings are in [mod/profile/README.md](mod/profile/README.md).
 
 ## Why does my antivirus complain?
 

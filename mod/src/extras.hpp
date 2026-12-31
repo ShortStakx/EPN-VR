@@ -19,13 +19,34 @@ void exec(const std::wstring&c){P->sdk->functions->execute_command(c.c_str());}
 
 // ---------------------------------------------------------------- sounds: the game's own reload recordings, cut into their moments
 struct Voice{Obj*c;double end;};std::vector<Voice> voices;int soundsPlayed=0;
-bool playCue(const std::string&path,V3 at,float start,float len_,float vol,float pitch=1){if(vol<=0||path.empty())return false;std::wstring w=std::wstring(path.begin(),path.end());Obj*s=asset(L"SoundCue "+w);if(!s)s=asset(L"SoundWave "+w);   // fetched when the gun is drawn, see fetchClips
-  Obj*lib=cdo(cGS);if(!s||!lib||!g.pawn)return false;
+struct Later{std::string path;V3 at;float start,len,vol,pitch;double till;};std::vector<Later> later;   // the game had thrown the recording out of memory: it is on its way back, and a frame or two late is better than silent
+bool playCue(const std::string&path,V3 at,float start,float len_,float vol,float pitch=1,bool again=false){if(vol<=0||path.empty())return false;std::wstring w=std::wstring(path.begin(),path.end());Obj*s=asset(L"SoundCue "+w);if(!s)s=asset(L"SoundWave "+w);   // fetched when the gun is drawn, see fetchClips
+  Obj*lib=cdo(cGS);if(!s&&!again&&g.pawn&&(assets_[L"SoundCue "+w].st<2||assets_[L"SoundWave "+w].st<2)){if(later.size()<12)later.push_back({path,at,start,len_,vol,pitch,now()+.35});return true;}if(!s||!lib||!g.pawn)return false;
   struct{Obj*w,*s;V3 at;Rot r;float v,p,st;float pad;Obj*att,*con;bool kill;uint8_t pad2[7];Obj*ret;}a{g.pawn,s,outV(at),{},vol,pitch,start,0,nullptr,nullptr,true,{},nullptr};static_assert(offsetof(decltype(a),att)==56&&offsetof(decltype(a),ret)==80);if(!fSound.call(lib,&a))return false;soundsPlayed++;if(a.ret){track(a.ret);voices.push_back({a.ret,now()+len_/std::max(.1f,pitch)});}return true;}
-void tickSounds(double t){for(size_t i=0;i<voices.size();){auto&v=voices[i];if(t<v.end){i++;continue;}if(alive(v.c)){struct{float d,l;uint8_t c;uint8_t pad[3];}a{.05f,0,0,{}};fFade.call(v.c,&a);}voices[i]=voices.back();voices.pop_back();}}
+void tickSounds(double t){for(size_t i=0;i<later.size();){Later l=later[i];if(playCue(l.path,l.at,l.start,l.len,l.vol,l.pitch,true)||t>l.till){later.erase(later.begin()+i);continue;}i++;}for(size_t i=0;i<voices.size();){auto&v=voices[i];if(t<v.end){i++;continue;}if(alive(v.c)){struct{float d,l;uint8_t c;uint8_t pad[3];}a{.05f,0,0,{}};fFade.call(v.c,&a);}voices[i]=voices.back();voices.pop_back();}}
 void playClip(const Kit&k,int i,V3 at,float vol,float pitch){float v=cfg.reload_sound*vol;if(v<=0)return;const Clip&c=k.snd[i];if(c.ok()&&playCue(c.cue,at,c.at,c.len,v,pitch))return;
   static const char*const fb[ClipCount]={"Weapons/SC_WEP_Unholster.SC_WEP_Unholster","Weapons/SC_WEP_Holster.SC_WEP_Holster","Weapons/SC_WEP_Click.SC_WEP_Click","Weapons/SC_WEP_Click.SC_WEP_Click","Weapons/SC_WEP_Click.SC_WEP_Click"};playCue(std::string("/Game/LowPolyShooterPack/Audio/Cues/")+fb[i],at,0,.4f,v,pitch);}   // nothing known for this gun: a plain handling sound the game always has loaded
 void fetchClips(const Kit&k){auto want=[](const std::string&c){if(c.empty())return;std::wstring w(c.begin(),c.end());asset(L"SoundCue "+w);asset(L"SoundWave "+w);};for(auto&c:k.snd)want(c.cue);for(auto*c:{"SC_WEP_Unholster","SC_WEP_Holster","SC_WEP_Click","SC_WEP_Fire_Empty"})want(std::string("/Game/LowPolyShooterPack/Audio/Cues/Weapons/")+c+"."+c);}
+// A pump that is part of the recording of the shot: you work the pump yourself, so in your hands the shot is only the shot. The recording itself is not touched, its volume in the mix is
+struct Hush{Obj*o;float*v;float was;};std::vector<Hush> hushed;
+void rackInShot(const Kit&k,bool on){static Obj*done=nullptr;static bool said=false;auto alive_=[](Hush&h){return alive(h.o);};
+  if(!on||(done&&!alive(done))){for(auto&h:hushed)if(alive_(h))*h.v=h.was;hushed.clear();done=nullptr;if(!on)return;}
+  if(k.weapon!="BP_LPSP_WEP_Shotgun_01_C"||done)return;Obj*cue=asset(L"SoundCue /Game/Warfare_SFX_Bundle/Gun_Sound_Essentials/Wavs/Shotgun_Shot_01__No_Sweep__Cue.Shotgun_Shot_01__No_Sweep__Cue");if(!cue)return;done=cue;
+  auto at=[](Obj*o,const wchar_t*n)->void*{auto*p=(UEVR_FPropertyHandle)findUp(cls(o),n,false);return p?(uint8_t*)o+P->sdk->fproperty->get_offset(p):nullptr;};std::string all;
+  auto walk=[&](auto&self,Obj*n,int deep)->int{if(!n||deep>12)return 0;int r=0;   // 1: only a pump down there, 2: something else as well
+    if(void*w=at(n,L"SoundWave")){std::string q=nameOf(*(Obj**)w);all+=" "+(q.empty()?nameOf(n):q);r|=has(q,{"cock","pump","bolt","rack","slide","reload"})?1:2;}
+    if(void*c=at(n,L"ChildNodes")){TArr a=*(TArr*)c;void*v=at(n,L"InputVolume");if(a.data&&a.num>0&&a.num<64)for(int i=0;i<a.num;i++){int q=self(self,((Obj**)a.data)[i],deep+1);TArr va=v?*(TArr*)v:TArr{};if(q==1&&va.data&&i<va.num){track(n);float*f=(float*)va.data+i;hushed.push_back({n,f,*f});*f=0;all+="(quiet)";}else r|=q;}}
+    return r;};
+  if(void*f=at(cue,L"FirstNode"))walk(walk,*(Obj**)f,0);if(!said){said=true;log("shotgun shot is made of:%s",all.empty()?" nothing readable":all.c_str());}}
+// The recordings the game plays with its own reload animations. The table they were first read from is a leftover it does not use
+void gameClips(Kit&k){struct Row{const char*gun,*out,*in,*back,*home,*shell;};
+#define G870 "/Game/Sound/Guns/870/"
+#define GBOLT "/Game/Sound/Guns/BoltAction/"
+#define GSAWN "/Game/CustomWeps/Sawn/Sounds/"
+#define CUE(d,n) d n "." n
+  static const char*const open_=CUE(G870,"Remington_870_12GA_-_2_pump_slow_1_1_Cue"),*const close_=CUE(G870,"Remington_870_12GA_-_2_pump_slow_1_3_Cue"),*const shell_=CUE(G870,"Benelli_M4_-_load_shell_pump_series_Cue"),*const bo=CUE(GBOLT,"Tikka_Lite_-_bolt_actuation_2_1_Cue"),*const bc=CUE(GBOLT,"Tikka_Lite_-_bolt_actuation_2_Cue"),*const bs=CUE(GBOLT,"Tikka_Lite_-_bolt_action_load_shel_Cue"),*const so=CUE(GSAWN,"SawnOpen"),*const sc=CUE(GSAWN,"SawnClose"),*const sb=CUE(GSAWN,"SawnB_Cue");
+  static const Row rows[]={{"BP_LPSP_WEP_Shotgun_01_C",open_,shell_,open_,close_,shell_},{"BP_LPSP_WEP_SawnOff_C",so,sb,so,sc,sb},{"BP_LPSP_WEP_Sniper_01_C",bo,bs,bo,bc,bs},{"BP_LPSP_WEP_Sniper_Explosive_C",bo,bs,bo,bc,bs}};
+  for(auto&r:rows)if(k.weapon==r.gun){const char*c[ClipCount];c[ClipOut]=r.out;c[ClipIn]=r.in;c[ClipBack]=r.back;c[ClipHome]=r.home;c[ClipShell]=r.shell;for(int i=0;i<ClipCount;i++){k.snd[i].cue=c[i];k.snd[i].at=0;k.snd[i].len=1.2f;}}}
 void playDry(const Kit&k,V3 at){float v=cfg.reload_sound;for(auto*s:{"Weapons/SC_WEP_Fire_Empty.SC_WEP_Fire_Empty","Weapons/SC_WEP_Click.SC_WEP_Click"})if(playCue(std::string("/Game/LowPolyShooterPack/Audio/Cues/")+s,at,0,.35f,v))return;(void)k;}
 
 // ---------------------------------------------------------------- glowing markers

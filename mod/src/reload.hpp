@@ -14,10 +14,10 @@ struct ReloadRules{int mode=2;                                  // 1 simple: sea
   float assist=1,pouchR=17,grabR=13,rackR=13;bool triggerRacks=true;bool pumpHold=false;/* the pump is the foregrip: your hand stays on it, see 5 */};
 enum Snd:unsigned{SndOut=1,SndIn=2,SndBack=4,SndHome=8,SndDry=16,SndGrab=32,SndOpen=64,SndShell=128};
 enum class Mark{None,Pouch,Magazine,Rack,Well};                       // where to put your hand next
-struct ReloadIn{float dt=.011f;T gun;T wristL;V3 palmL,palmLlocal;bool gripL=false,release=false,busy=false,trigger=false,flick=false;V3 pouch[2];V3 gunVel;int rounds=0,maxRounds=30;bool spare=true;bool cycle=false;/* a bolt or pump gun just fired */float along=1e9f;/* how far back your other hand is along the barrel, without the recoil */float floorZ=-1e9f;V3 wristVel(float dt,V3 last)const{return clampLen((wristL.p-last)*(1/dt),900);}};
+struct ReloadIn{float dt=.011f;T gun;T wristL;V3 palmL,palmLlocal;bool gripL=false,release=false,busy=false,trigger=false,flick=false;V3 pouch[2];V3 gunVel;int rounds=0,maxRounds=30;bool spare=true;bool cycle=false;/* a bolt or pump gun just fired */bool looseNear=false;/* one lies there to be picked up */float along=1e9f;/* how far back your other hand is along the barrel, without the recoil */float floorZ=-1e9f;V3 wristVel(float dt,V3 last)const{return clampLen((wristL.p-last)*(1/dt),900);}};
 struct Buzz{float t=0,f=0,a=0;void set(float T_,float F,float A){if(A>=a){t=T_;f=F;a=A;}}};
-struct ReloadOut{bool eject=false,insert=false,shell=false,chambered=false,dry=false,grabbed=false,slap=false;       // things that happened this frame
-  T seated;bool seatedOn=true;T held;bool heldOn=false;T drop;bool dropOn=false;float slide=0;bool block=false;T wrist;float wristW=0;int pose=-1;Buzz buzz[2];float guide=0,along=0;bool nearPouch=false;float open=0;V3 pumpBy;/* how far the pump, and the hand on it, are from where they rest */T openPart;unsigned snd=0;Mark mark=Mark::None;T markAt;float reachMag=1e9f,reachRack=1e9f;};   // reach: how far your hand is, 1 is just close enough
+struct ReloadOut{bool eject=false,insert=false,shell=false,chambered=false,dry=false,grabbed=false,slap=false,picked=false;       // things that happened this frame
+  T seated;bool seatedOn=true;T held;bool heldOn=false;T drop;bool dropOn=false;float slide=0;bool block=false;T wrist;float wristW=0;int pose=-1;Buzz buzz[2];float guide=0,along=0;bool nearPouch=false;float open=0;V3 pumpBy;/* how far the pump, and the hand on it, are from where they rest */T openPart;unsigned snd=0;bool tossed=false;T tossAt;V3 tossV,tossW;/* something left the gun or your hand just now */Mark mark=Mark::None;T markAt;float reachMag=1e9f,reachRack=1e9f;};   // reach: how far your hand is, 1 is just close enough
 class Reload{
 public:
   enum Mag{Seated,Leaving,Out};enum Hand{Free,Holding,Pulling,Racking};
@@ -70,7 +70,7 @@ public:
     if(sl_){V3 pr=ixf(in.gun,in.palmL);if(!prOk)lastPr=pr;prOk=true;V3 v=(pr-lastPr)*(1/dt),kn=xf(rackAt(k,slide),k.knob);if(len(v)>1500)v={};above+=dt;if(dot(pr-kn,k.up())>6)above=0;/* it has to come from above: leaving the handle for the magazine is not a slap */if(locked&&notch>.8f&&above<.35f&&hand==Free&&!in.busy&&auto_<=0&&dot(v,k.up())<-75&&dot(v,k.up())<-.55f*len(v)&&seg(kn,lastPr,pr)<11){
         if(mag==Seated&&in.rounds>0)close(o);else{o.snd|=SndHome;locked=false;chamber=false;}o.slap=true;o.buzz[0].set(.07f,60,1);o.buzz[1].set(.05f,75,.9f);}lastPr=pr;}
     if(press&&hand==Free&&!in.busy&&!o.slap){
-      if(o.nearPouch){if(in.spare){hand=Holding;inWell=false;o.grabbed=true;o.snd|=SndGrab;o.buzz[0].set(.04f,110,.6f);}else o.buzz[0].set(.03f,50,.3f);}
+      if(o.nearPouch||(in.looseNear&&in.spare&&dr>=1&&dm>=1)){if(in.spare){o.picked=!o.nearPouch;hand=Holding;inWell=false;o.grabbed=true;o.snd|=SndGrab;o.buzz[0].set(.04f,110,.6f);}else o.buzz[0].set(.03f,50,.3f);}
       else if(dshut<1)close(o);else if(dopen<1)eject(k,in,o,in.gunVel);   // your hand on the barrel: snap it shut, or break it open
       else if(dr<1&&dr<=dm&&mag!=Leaving){hand=Racking;auto_=0;went=slide>.55f;clacked=went;hold0=ixf(in.gun,in.palmL);notch0=notch;nref=0;nset=notch>.5f;{T t=rackAt(k,slide);hold0-=t.p-rackAt(k,0).p;lift0=len(k.turn)>.3f&&slide>=kLift?1.f:clampf(slide/kLift,0,1);}peak=slide;o.buzz[0].set(.02f,130,.4f);}
       else if(dm<1&&!open_){hand=Pulling;pull0=dot(ixf(in.gun,in.palmL),k.in);o.buzz[0].set(.02f,120,.4f);}}
@@ -113,6 +113,7 @@ public:
     T s=k.seat;s.p+=k.in*(settle-(hand==Pulling?pulled:0));if(k.openOk)s=o.openPart*vr::inv(k.openAt)*s;o.seated=in.gun*s;if(pump)o.pumpBy=rackAt(k,slide).p-rackAt(k,0).p;o.seatedOn=mag==Seated&&k.kind!=RKind::Cylinder&&!(breech&&(in.rounds<=0||slide<.25f));o.slide=slide;
     if(hand==Pulling&&k.pose[SlotMag].ok){o.wrist=o.seated*k.pose[SlotMag].hand;o.wrist.s=1;o.wristW=1;o.pose=SlotMag;}
     if(hand==Racking){if(k.pose[SlotRack].ok){o.wrist=in.gun*rackAt(k,slide)*k.pose[SlotRack].hand;o.wrist.s=1;o.wristW=1;}o.pose=SlotRack;}
+    if(tossed_){tossed_=false;o.tossed=true;o.tossAt=dp_;o.tossV=dv;o.tossW=dw;}
     if(dropT>0){dropT-=dt;dv.z-=980*dt;dp_.p+=dv*dt;dp_.r=norm(fromRotvec(dw*dt)*dp_.r);if(dp_.p.z<in.floorZ+2&&dv.z<0){dp_.p.z=in.floorZ+2;dv.z=dv.z<-120?-dv.z*.28f:0;dv.x*=.55f;dv.y*=.55f;dw=dw*.35f;}}o.drop=dp_;o.dropOn=dropT>0;
     if(mag==Leaving&&(leave-=dt)<=0)mag=Out;
     o.block=!chamber||(mag!=Seated&&in.rounds==0)||hand==Racking||auto_>0||latch;if(open_&&mag!=Seated)o.block=true;if(trig&&o.block&&!latch){o.dry=true;o.snd|=SndDry;o.buzz[1].set(.012f,220,.3f);}
@@ -124,12 +125,12 @@ public:
 private:
   float gripOff=9;V3 relV;T o_open(const Kit&k)const{float e=open*open*(3-2*open);return{slerp(k.openRest.r,k.openAt.r,e),lerp(k.openRest.p,k.openAt.p,e),k.openRest.s};}
   static constexpr float kWork=.30f,kCyc=.70f;float cyc=0;bool owed=false,pumpOn=false;float pump0=0;bool soft=false;double lastIn=-9;bool wasReach=false,went=false,latch=false,manual=false;float auto_=0,lift=0,lift0=0,notch0=0,nref=0,above=9;bool nset=false,prOk=false;V3 hold0,lastPr;
-  bool wasGrip=false,wasRel=false,wasTrig=false,wasNear=false,clacked=false,spent=false;int lastRounds=-1,tick=0;float pull0=0,peak=0,pulled=0,settle=0,depthMax=0,guideNow=0,leave=0,dropT=0,follow=0;Q lastGun;float spin=0;double clock=0;T dp_,lastWrist;V3 dv,dw,lastL;
+  bool wasGrip=false,wasRel=false,wasTrig=false,wasNear=false,clacked=false,spent=false;int lastRounds=-1,tick=0;float pull0=0,peak=0,pulled=0,settle=0,depthMax=0,guideNow=0,leave=0,dropT=0,follow=0;Q lastGun;float spin=0;double clock=0;bool tossed_=false;T dp_,lastWrist;V3 dv,dw,lastL;
   Reload keep()const{Reload r;r.rules=rules;r.wasGrip=wasGrip;r.wasRel=wasRel;r.wasTrig=wasTrig;r.latch=wasTrig;return r;}
   // finish loading: let a held slide go, snap an open gun shut, or run the action once
   void act(ReloadOut&o,bool open_){if(locked||open_)close(o);else{auto_=kWork;o.buzz[1].set(.02f,120,.35f);}}
   void close(ReloadOut&o){o.snd|=SndHome;chamber=true;locked=false;o.chambered=true;o.buzz[1].set(.045f,80,.9f);o.buzz[0].set(.02f,80,.3f);}
   void eject(const Kit&k,const ReloadIn&in,ReloadOut&o,V3 v,bool inHand=false){o.eject=true;o.snd|=k.openOk?SndOut|SndOpen:SndOut;mag=Leaving;leave=.05f;if(k.kind==RKind::Cylinder||k.kind==RKind::Single){chamber=false;locked=true;}o.buzz[1].set(.035f,120,.7f);if(!inHand&&k.kind!=RKind::Cylinder){T s=in.gun*k.seat;V3 d=rot(in.gun.r,k.in)*-1.f;throwIt(s,v+d*150.f);}}
-  void throwIt(const T&t,V3 v){dp_=t;dv=clampLen(v,900);dw=V3{2.1f,-3.2f,1.3f};dropT=1.6f;}
+  void throwIt(const T&t,V3 v){dp_=t;dv=clampLen(v,900);dw=V3{2.1f,-3.2f,1.3f}*(1+len(v)/260);dropT=1.6f;tossed_=true;}
 };
 }

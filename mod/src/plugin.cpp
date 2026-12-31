@@ -15,11 +15,13 @@
 #include "senses.hpp"
 #include "vest_out.hpp"
 #include "moves.hpp"
+#include "loose.hpp"
 #include "scenefile.hpp"
 #include <xinput.h>
 #include <atomic>
 #include <chrono>
 #include <algorithm>
+#include <set>
 #include <cmath>
 using namespace ue;
 namespace {
@@ -164,7 +166,7 @@ void sampleGrip(float dt,bool reloading){
   if(kept)memPut();gun.ready=true;
 }
 std::unordered_map<Obj*,bool> visNow;void show(Obj*c,bool v){auto i=visNow.find(c);if(i!=visNow.end()&&i->second==v)return;visNow[c]=v;visible(c,v);}
-void hideGameArms(bool hide){static int last=-1;static Obj*lh=nullptr;static unsigned at=0;if(last==(int)hide&&lh==g.hands&&tickNo-at<90)return;last=hide;lh=g.hands;at=tickNo;if(alive(g.hands))bool1(fMainPass,g.hands,!hide);Obj*legs=pFPLegs.get<Obj*>(g.pcm);if(legs)bool1(fMainPass,legs,!hide);}
+void hideGameArms(bool hide){static int last=-1;static Obj*lh=nullptr;static unsigned at=0;if(last==(int)hide&&lh==g.hands&&tickNo-at<90)return;last=hide;lh=g.hands;at=tickNo;if(alive(g.hands))bool1(fMainPass,g.hands,!hide);}
 void dropBody(bool kill){body.drop(kill);bodyOk=false;}
 void bodyShape();bool bodyShapeChanged();
 void ensureBody(){
@@ -188,7 +190,8 @@ Obj* ballMesh();
 void ensureDot(){if(cfg.reticle<=0){if(alive(dot_)&&dotOwner==g.pawn)show(dot_,false);return;}if(dot_&&(dotOwner!=g.pawn||!alive(dot_)))dot_=nullptr,dotTried=false;if(dot_||dotTried)return;Obj*m=ballMesh();if(!m)return;dotTried=true;
   dot_=addComp(g.pawn,cSMC);track(dot_);visNow.erase(dot_);dotOwner=g.pawn;if(!dot_)return;struct{Obj*m;bool r;uint8_t pad[7];}a{m,false,{}};fSetSM.call(dot_,&a);bool1(fShadow,dot_,false);struct{uint8_t v;uint8_t pad[7];}nc{0,{}};fColl.call(dot_,&nc);}
 
-void playClip(const Kit&k,int i,V3 at,float vol=1,float pitch=1);void playDry(const Kit&k,V3 at);void fetchClips(const Kit&k);
+void playClip(const Kit&k,int i,V3 at,float vol=1,float pitch=1);void playDry(const Kit&k,V3 at);void fetchClips(const Kit&k);void gameClips(Kit&k);void rackInShot(const Kit&k,bool on);
+Obj*gameHandsAI=nullptr;
 #include "handling.hpp"
 #include "extras.hpp"
 #include "tune.hpp"
@@ -196,6 +199,7 @@ void playClip(const Kit&k,int i,V3 at,float vol=1,float pitch=1);void playDry(co
 inline bool relPoseBusy(){return rel.busy();}
 #include "deep.hpp"
 #include "armhud.hpp"
+Class cSSL{L"Class /Script/Engine.SubsystemBlueprintLibrary"},cProg{L"Class /Script/Greylock.GLProgressSubsystem"};Fn fSubsys{&cSSL,L"GetGameInstanceSubsystem"};
 #include "play.hpp"
 #include "campsite.hpp"
 #include "items.hpp"
@@ -217,7 +221,6 @@ bool readTracking(float yawDeg,float w2m,Track&t){auto*vr=P->vr;if(!vr->is_runti
 Haul haul;Yank yank;Flow flow;Sway sway;std::atomic<bool> grapBtn{false},gripBusy{false},ropeGrip{false},ropedNow{false};std::atomic<float> stX{0},stY{0};float poseT=0;V3 poseP;Q poseQ;
 // ---------------------------------------------------------------- running along walls
 WallRun wallRun;V3 wallN;float wallW=0;std::atomic<bool> wallAsk{false},boardBtn{false},jumpBtn{false},sprintSwap{false};
-Class cSSL{L"Class /Script/Engine.SubsystemBlueprintLibrary"},cProg{L"Class /Script/Greylock.GLProgressSubsystem"};Fn fSubsys{&cSSL,L"GetGameInstanceSubsystem"};
 // new game+ can trade the board for sprinting. Then the board's button is sprint, and walls are run on foot
 void sprintCheck(double t){static double at=-9;if(t-at<2)return;at=t;bool on=false;Obj*l=cdo(cSSL),*k=cProg.get();if(l&&k){struct{Obj*ctx,*k,*r;}a{g.pawn,k,nullptr};if(fSubsys.call(l,&a)&&a.r){struct{bool r;uint8_t pad[7];}b{false,{}};on=callInst(a.r,L"ShouldSwapHoverboardForSprint",&b)&&b.r;}}
   static bool ours=false;const bool hold=on&&cfg.board_hold>0;if(hold||ours){static double say=-99;if(hold!=ours||t-say>20){say=t;P->sdk->functions->execute_command(hold?L"Character.ToggleSurfGamepad 0":L"Character.ToggleSurfGamepad 1");ours=hold;}}
@@ -243,7 +246,7 @@ void solve(V3 cam,float camYaw,float w2m){
   V3 vel=pVel.get<V3>(pMove.get<Obj*>(g.pawn));float speed=std::sqrt(vel.x*vel.x+vel.y*vel.y);   // the game's own numbers: every rule about moving is tuned in them. Where the body meets the world it is inV(vel)
   bool sliding=pSliding.b(g.pawn),reloading=pReloading.b(g.pawn);
   if(!armsPose()){aim_.gun=false;return;}
-  {static Obj*ai=nullptr,*aiFor=nullptr;if(aiFor!=g.hands||(ai&&!alive(ai))){aiFor=g.hands;struct{Obj*r;}a{nullptr};fAnimI.call(g.hands,&a);ai=a.r;track(ai);}bool b=false;if(ai){struct{bool r;uint8_t pad[7];}a{false,{}};fMontage.call(ai,&a);b=a.r;}animBusy=b;if(b)busyAt=t;}
+  {static Obj*ai=nullptr,*aiFor=nullptr;if(aiFor!=g.hands||(ai&&!alive(ai))){aiFor=g.hands;struct{Obj*r;}a{nullptr};fAnimI.call(g.hands,&a);ai=a.r;track(ai);}bool b=false;if(ai){struct{bool r;uint8_t pad[7];}a{false,{}};fMontage.call(ai,&a);b=a.r;}gameHandsAI=ai;animBusy=b;if(b)busyAt=t;}
   {int ix=g.tool?*(int*)((uint8_t*)g.tool+0xc):-1;Obj*k_=g.tool?cls(g.tool):nullptr;if(gun.a!=g.tool||gun.ix!=ix||gun.klass!=k_){setupGun(g.tool);gun.ix=ix;gun.klass=k_;}}/* a new gun can turn up at the address of the old one */kitUse=kitFromFile&&kit.edited&&kitFor==weaponName(g.tool);kitHold=kitUse||(kitFromFile&&kit.learned&&kitFor==weaponName(g.tool)&&kit.pose[SlotMain].ok&&kit.pose[SlotFore].ok&&kitFits);kit_main=&kit.pose[SlotMain];kit_fore=&kit.pose[SlotFore];sampleGrip(dt,reloading);recordFrame(reloading);
   // the pickaxe comes out while its button is held, and your gun waits, exactly as you left it
   const bool pick=cfg.melee_swing>0&&axeAsk.load()&&k.ok[R]&&!flip.on;if(gun.ready&&!gun.weapon)axeLearn();
@@ -364,6 +367,7 @@ void solve(V3 cam,float camYaw,float w2m){
   }else if(cfg.body_mode<2&&have){ // game arms riding on the gun
     T Wcs=toolCS();T gw=G;gw.p+=origin;T hw=gw*inv(Wcs);setWT(g.hands,hw);}
   if(pick&&gun.root&&alive(gun.a)){T gw{ha[R],origin+hp[R],.001f};setWT(gun.root,gw);if(gun.weapon)drawParts(gw,origin,manualOn&&kitReady()&&!recording);}
+  litterAt=origin;litterVel=inV(vel);litterStep(origin,dt,have&&gun.weapon&&manualOn);
   if(have){T gw=G;gw.p+=origin;setWT(gun.root,gw);drawParts(gw,origin,gun.weapon&&manualOn&&kitReady()&&!recording);{int mi=partIx(kit.magPart);Obj*mm=mi>=0&&wp.at[mi].bone<0&&alive(wp.at[mi].comp)?pStatic.get<Obj*>(wp.at[mi].comp):nullptr;if(manualOn&&gun.weapon)drawMarks(t,origin,mm,kit.seat.s*gun.scale,G);else{mkMag.off();mkDot.off();}}}
   else{mkMag.off();mkDot.off();scopeOff();}tickSounds(t);flipTell();
   {T out_[2]={{ha[L],hp[L],1},{ha[R],hp[R],1}};publish(t,G,have,headP,headQ,raw_,out_,speed,origin);}
@@ -382,7 +386,7 @@ void refreshLive(){
   n.active=cfg.enabled>0&&n.hands&&n.mesh&&cs==0&&!dd.d&&!cursor&&P->vr->is_hmd_active();
   if(n.active!=g.active||n.pawn!=g.pawn)log("%s (pawn %s, camera state %d, dead %d, cursor %d, tool %s)",n.active?"VR rig on":"VR rig off",nameOf(n.pawn).c_str(),cs,dd.d,cursor,n.tool?nameOf(n.tool).c_str():"none");
   for(auto*o:{n.pawn,n.pcm,n.hands,n.mesh})if(o&&!alive(o))track(o);if(n.tool)track(n.tool);
-  if(g.active&&!n.active){flipEnd();mkMag.off();mkDot.off();scopeOff();hideArmExtras(false);screensOff();axeShow(false,{},Q{});wornAll();boardOff();keepReload();mirrorOff();hud(false);askW.hide();hookW.hide();hookP.off();tube.off();flatDot(false);if(alive(nade.c))show(nade.c,false);if(alive(twin.c))show(twin.c,false);}bool newPawn=n.pawn!=g.pawn,off=g.active&&!n.active;Live old=g;g=n;bool sameView=n.pcm==old.pcm&&n.hands==old.hands;if(newPawn){slots.clear();worn[0]=worn[1]=Worn{};rack.clear();rackT=-9;hol=Holsters{};bdm=BoardM{};axe.c=nullptr;gbKey.clear();for(auto*o:{n.pawn,n.pcm,n.hands,n.mesh,n.tool})track(o);struct{bool r;uint8_t pad[7];}au{true,{}};fAuth.call(n.pawn,&au);authority=au.r;if(!authority)log("co-op guest: climbing and pushing are off, the host decides your position");visNow.clear();if(!sameView){mem.clear();home={};}prefetch();arms=Poser{};body=Poser{};bodyOk=false;gun=Gun{};newLife();dot_=nullptr;dotTried=false;bodyFails=0;bodyRetry=0;}
+  if(g.active&&!n.active){flipEnd();mkMag.off();mkDot.off();scopeOff();hideArmExtras(false);screensOff();axeShow(false,{},Q{});wornAll();boardOff();miniHide(false,false);keepReload();mirrorOff();hud(false);askW.hide();hookW.hide();hookP.off();tube.off();flatDot(false);if(alive(nade.c))show(nade.c,false);if(alive(twin.c))show(twin.c,false);}bool newPawn=n.pawn!=g.pawn,off=g.active&&!n.active;Live old=g;g=n;bool sameView=n.pcm==old.pcm&&n.hands==old.hands;if(newPawn){slots.clear();worn[0]=worn[1]=Worn{};rack.clear();rackT=-9;hol=Holsters{};bdm=BoardM{};axe.c=nullptr;gbKey.clear();for(auto*o:{n.pawn,n.pcm,n.hands,n.mesh,n.tool})track(o);struct{bool r;uint8_t pad[7];}au{true,{}};fAuth.call(n.pawn,&au);authority=au.r;if(!authority)log("co-op guest: climbing and pushing are off, the host decides your position");visNow.clear();if(!sameView){mem.clear();home={};}prefetch();arms=Poser{};body=Poser{};bodyOk=false;gun=Gun{};newLife();dot_=nullptr;dotTried=false;bodyFails=0;bodyRetry=0;}
   if(off&&!newPawn&&old.pawn){if(body.good&&alive(body.c))show(body.c,false);if(alive(dot_))show(dot_,false);hideGameArms(false);
     if(oCamLoc&&home.c&&home.c==g.hands&&alive(home.c)&&g.pcm){setWT(home.c,camT()*home.rel);if(gun.root&&gun.bySocket&&g.tool==gun.a&&alive(gun.a))setWT(gun.root,getWT(home.c)*socket(home.c,gun.sock,2)*gun.rel);}}   // give the flat game its view back
 }

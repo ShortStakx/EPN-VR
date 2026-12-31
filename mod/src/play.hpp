@@ -1,7 +1,7 @@
 // The engine side of moves.hpp: the pickaxe in your hand, guns on your hips, the real hoverboard, and the gun as a solid thing.
 // Included by plugin.cpp inside its namespace, after deep.hpp.
 inline Fn fTryEquip{&cHuman,L"TryEquip"},fHideAct{&cActor,L"SetActorHiddenInGame"};inline Prop pHidden{&cActor,L"bHidden",0},pNoSee{&cPrim,L"bOwnerNoSee",0};
-void kidsOf(Obj*root,std::vector<Obj*>&out,size_t cap_=48){out.assign(1,root);int o=pAttKids.offset();if(o<=0)return;for(size_t i=0;i<out.size()&&out.size()<cap_;i++){auto*k=(TArr*)((uint8_t*)out[i]+o);if(k->num<=0||k->num>64||!readable(k->data,8*k->num))continue;for(int j=0;j<k->num&&out.size()<cap_;j++)if(Obj*x=((Obj**)k->data)[j])out.push_back(x);}}
+void kidsOf(Obj*root,std::vector<Obj*>&out,size_t cap_=48){out.clear();if(!root)return;out.assign(1,root);int o=pAttKids.offset();if(o<=0)return;for(size_t i=0;i<out.size()&&out.size()<cap_;i++){auto*k=(TArr*)((uint8_t*)out[i]+o);if(k->num<=0||k->num>64||!readable(k->data,8*k->num))continue;for(int j=0;j<k->num&&out.size()<cap_;j++)if(Obj*x=((Obj**)k->data)[j])out.push_back(x);}}
 
 // ---------------------------------------------------------------- the pickaxe: out while you hold the button, away when you let go
 struct Axe{Obj*c=nullptr,*owner=nullptr,*mesh=nullptr;std::vector<Obj*> mats;Obj*own=nullptr;float ownS=1;std::string from;Q turn;V3 grip;float s=1.2f;bool out=false;}axe;std::atomic<bool> axeAsk{false};
@@ -29,14 +29,26 @@ void wornStep(V3 origin,V3 pelvis,float yaw,V3 headP,V3 look){for(int s=0;s<2;s+
     Q y=yawQ(yaw);Q R=norm(basisXZ(rot(y,{-.22f,0,-1}),rot(y,{1,0,-.22f}))*inv(basisXZ({0,1,0},{0,0,1})));V3 g_{-1,-4,-3};setWT(r,T{R,origin+h+rot(y,{0,s?1.5f:-1.5f,0})-rot(R,g_),1});}}
 
 // ---------------------------------------------------------------- the hoverboard you stand on. The one the flat game shows you is a tiny copy stuck to the camera
-Deck deck;struct BoardM{Obj*c=nullptr,*mini=nullptr;T rel;bool on=false,wasVis=false,noSee=false;Obj*was[4]={};int nm=0;Obj*paint=nullptr;}bdm;
+Deck deck;struct BoardM{Obj*c=nullptr,*mini=nullptr;T rel;bool on=false,wasVis=false,noSee=false;Obj*was[4]={};int nm=0;Obj*paint=nullptr;uint64_t stick=0;Obj*clean=nullptr;}bdm;
 // The big board is the one other players see, and the game only keeps its colours right for them: on you it can stay black. The small one is yours and always right, so its paint goes on both
 Obj* matOf(Obj*c,int i){struct{int i;int pad;Obj*m;}a{i,0,nullptr};fGetMat.call(c,&a);return a.m;}
 void boardPaint(){if(!alive(bdm.c)||!alive(bdm.mini)||!isA(bdm.mini,cPrim.get()))return;struct{int n;}a{0},b{0};fNumMat.call(bdm.c,&a);fNumMat.call(bdm.mini,&b);int n=std::min({a.n,b.n,4});for(int i=0;i<n;i++){Obj*m=matOf(bdm.mini,i),*h=matOf(bdm.c,i);if(!m||m==h)continue;if(bdm.nm<=i){bdm.was[i]=h;bdm.nm=i+1;if(h)track(h);static bool said=false;if(!said){said=true;log("hoverboard: painted with %s (it had %s)",nameOf(m).c_str(),h?nameOf(h).c_str():"nothing");}}struct{int i;int pad;Obj*m;}s{i,0,m};fSetMat.call(bdm.c,&s);}}
+// The small board and the legs on it. Left out of the main pass only, the game still writes them into depth, and what is left is a black hole in the shape of a board. So they are hidden outright
+void hidGame(Obj*o,bool hide){if(!o)return;if(!alive(o))track(o);if(!alive(o)||pHidGame.b(o)==hide)return;struct{bool h,k;uint8_t pad[6];}a{hide,false,{}};fHidGame.call(o,&a);}
+inline Prop pFPStick{&cGLPCM,L"MyFirstPersonStickers",0x2e68},pStick{&cHuman,L"MyStickers",0xc08},pStickData{&cHuman,L"Stickers",0xbf8};inline Fn fStick{&cHuman,L"OnRep_Stickers"},fSetStick{&cHuman,L"Server_SetStickers"},fNoDecal{&cPrim,L"SetReceivesDecals"};
+template<class F>void eachOf(const TArr&a,F f){if(!a.data||a.num<=0||a.num>400)return;for(int i=0;i<a.num;i++)if(Obj*o=((Obj**)a.data)[i])f(o);}
+bool miniHid=false,legsHid=false;
+void miniHide(bool mini,bool legs){if(!g.pcm)return;if(mini||miniHid){hidGame(pFPBoard.get<Obj*>(g.pcm),mini);if(mini!=miniHid||tickNo%15==0)eachOf(pFPStick.get<TArr>(g.pcm),[&](Obj*o){hidGame(o,mini);});}if(legs||legsHid)hidGame(pFPLegs.get<Obj*>(g.pcm),legs);miniHid=mini;legsHid=legs;}
+// Your stickers. The game puts them on the small board only, and on the big one only for other players. The same call it uses for those puts yours on too
+void boardStickers(){static Obj*asked=nullptr;TArr d=pStickData.get<TArr>(g.pawn);
+  if(d.num<=0&&asked!=g.pawn&&pFPStick.get<TArr>(g.pcm).num>0){asked=g.pawn;Obj*l=cdo(cSSL),*k=cProg.get();struct{Obj*ctx,*k,*r;}a{g.pawn,k,nullptr};if(l&&k&&fSubsys.call(l,&a)&&a.r){TArr s{};callInst(a.r,L"GetStickerSaves",&s);if(s.data&&s.num>0)fSetStick.call(g.pawn,&s);d=pStickData.get<TArr>(g.pawn);}}
+  if(d.num<0||d.num>400||(d.num&&!d.data))return;uint64_t h=1469598103934665603ull;for(int i=0;i<d.num*80;i++)h=(h^((uint8_t*)d.data)[i])*1099511628211ull;
+  if(h!=bdm.stick||pStick.get<TArr>(g.pawn).num!=d.num){bdm.stick=h;fStick.call(g.pawn,nullptr);static int said=-1;if(said!=d.num){said=d.num;log("hoverboard: %d of your stickers on it (the game's small one has %d)",d.num,pFPStick.get<TArr>(g.pcm).num);}}
+  eachOf(pStick.get<TArr>(g.pawn),[](Obj*o){hidGame(o,false);});}
 void boardUnpaint(){if(alive(bdm.c))for(int i=0;i<bdm.nm;i++)if(alive(bdm.was[i])){struct{int i;int pad;Obj*m;}s{i,0,bdm.was[i]};fSetMat.call(bdm.c,&s);}bdm.nm=0;}
-void boardOff(){if(bdm.on){boardUnpaint();if(alive(bdm.c)){if(alive(g.mesh))setWT(bdm.c,getWT(g.mesh)*bdm.rel);if(!bdm.wasVis)visible(bdm.c,false);if(bdm.noSee)bool1(fOwnerNoSee,bdm.c,true);}if(alive(bdm.mini))bool1(fMainPass,bdm.mini,true);}bdm=BoardM{};}
-void boardStep(V3 origin){if(deck.w<=0||cfg.board_legs<=0||!bodyOk){boardOff();return;}if(!bdm.on){Obj*c=pBoard.get<Obj*>(g.pawn);if(!c||!isA(c,cPrim.get()))return;track(c);bdm.c=c;bdm.mini=pFPBoard.get<Obj*>(g.pcm);if(bdm.mini){track(bdm.mini);bool1(fMainPass,bdm.mini,false);}bdm.rel=inv(getWT(g.mesh))*getWT(c);bdm.wasVis=pVis.b(c);bdm.noSee=pNoSee.b(c);bdm.on=true;boardPaint();visible(c,true);if(bdm.noSee)bool1(fOwnerNoSee,c,false);static bool said=false;if(!said){said=true;log("hoverboard: the full size one is under your feet, %.0f%% of the game's length",cfg.board_size*100);}}
-  if(!alive(bdm.c)){bdm=BoardM{};return;}if(tickNo%45==0){boardPaint();visible(bdm.c,true);if(alive(bdm.mini))bool1(fMainPass,bdm.mini,false);}T w=deck.board;w.p+=origin;w.s*=std::max(.05f,sstep(0,1,deck.w));setWT(bdm.c,w);}
+void boardOff(){if(bdm.on){boardUnpaint();if(alive(bdm.c)){if(alive(g.mesh))setWT(bdm.c,getWT(g.mesh)*bdm.rel);if(!bdm.wasVis)visible(bdm.c,false);if(bdm.noSee)bool1(fOwnerNoSee,bdm.c,true);if(g.pawn)eachOf(pStick.get<TArr>(g.pawn),[](Obj*o){hidGame(o,true);});}if(alive(bdm.clean))bool1(fNoDecal,bdm.clean,true);}bdm=BoardM{};}
+void boardStep(V3 origin){miniHide(cfg.board_legs>0&&bodyOk,true);if(deck.w<=0||cfg.board_legs<=0||!bodyOk){boardOff();return;}if(!bdm.on){Obj*c=pBoard.get<Obj*>(g.pawn);if(!c||!isA(c,cPrim.get()))return;track(c);bdm.c=c;bdm.mini=pFPBoard.get<Obj*>(g.pcm);if(bdm.mini)track(bdm.mini);bdm.rel=inv(getWT(g.mesh))*getWT(c);bdm.wasVis=pVis.b(c);bdm.noSee=pNoSee.b(c);bdm.on=true;boardPaint();visible(c,true);if(bdm.noSee)bool1(fOwnerNoSee,c,false);boardStickers();if(alive(body.c)){bdm.clean=body.c;bool1(fNoDecal,body.c,false);}/* or they would be on your shoes as well */static bool said=false;if(!said){said=true;log("hoverboard: the full size one is under your feet, %.0f%% of the game's length",cfg.board_size*100);}}
+  if(!alive(bdm.c)){bdm=BoardM{};return;}if(tickNo%45==0){boardPaint();visible(bdm.c,true);boardStickers();}T w=deck.board;w.p+=origin;w.s*=std::max(.05f,sstep(0,1,deck.w));setWT(bdm.c,w);}
 
 // ---------------------------------------------------------------- the gun as a solid thing
 GunBody gbody;std::string gbKey;

@@ -27,9 +27,9 @@ BEGIN
    VALUE "CompanyName", "Stak Creations"
    VALUE "LegalCopyright", "Stak Creations. Unofficial fan mod for Echo Point Nova."
    VALUE "FileDescription", "EPN-VR Launcher (unofficial VR mod for Echo Point Nova)"
-   VALUE "FileVersion", "1.8.1"
+   VALUE "FileVersion", "1.8.2"
    VALUE "ProductName", "EPN-VR"
-   VALUE "ProductVersion", "1.8.1"
+   VALUE "ProductVersion", "1.8.2"
    VALUE "OriginalFilename", "EPN-VR Launcher.exe"
   END
  END
