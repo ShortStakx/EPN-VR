@@ -3,7 +3,7 @@
 //  2. Near the well, sideways error is taken out for you. Pushing it in is always your own movement, one to one.
 //  3. It seats with a click when your hand gets it there, never on a timer.
 //  4. An empty gun needs its slide released or racked before it fires. Pulling the trigger does it for you.
-//  5. Pumps are worked by hand after every shot. A bolt works itself while there are rounds, and is yours when you reload: it stays where you leave it.
+//  5. A pump is where your other hand holds the gun. It is locked until you fire; then it slides under your hand, back and forward, once per shot. A bolt works itself while there are rounds, and is yours when you reload: it stays where you leave it.
 //     Rifles loaded round by round take them through the open bolt.
 //  6. A rocket is its own magazine: once fired it is gone, and the next one goes straight into the tube.
 //  7. On the SAS-9 the handle locks back when you lift it into its notch, or let go of it on an empty gun. Slap it down to close it.
@@ -11,13 +11,13 @@
 #include "kit.hpp"
 namespace vr {
 struct ReloadRules{int mode=2;                                  // 1 simple: seating also chambers. 2 full
-  float assist=1,pouchR=17,grabR=13,rackR=13;bool triggerRacks=true;};
+  float assist=1,pouchR=17,grabR=13,rackR=13;bool triggerRacks=true;bool pumpHold=false;/* the pump is the foregrip: your hand stays on it, see 5 */};
 enum Snd:unsigned{SndOut=1,SndIn=2,SndBack=4,SndHome=8,SndDry=16,SndGrab=32,SndOpen=64,SndShell=128};
 enum class Mark{None,Pouch,Magazine,Rack,Well};                       // where to put your hand next
-struct ReloadIn{float dt=.011f;T gun;T wristL;V3 palmL,palmLlocal;bool gripL=false,release=false,busy=false,trigger=false,flick=false;V3 pouch[2];V3 gunVel;int rounds=0,maxRounds=30;bool spare=true;bool cycle=false;/* a bolt or pump gun just fired */float floorZ=-1e9f;V3 wristVel(float dt,V3 last)const{return clampLen((wristL.p-last)*(1/dt),900);}};
+struct ReloadIn{float dt=.011f;T gun;T wristL;V3 palmL,palmLlocal;bool gripL=false,release=false,busy=false,trigger=false,flick=false;V3 pouch[2];V3 gunVel;int rounds=0,maxRounds=30;bool spare=true;bool cycle=false;/* a bolt or pump gun just fired */float along=1e9f;/* how far back your other hand is along the barrel, without the recoil */float floorZ=-1e9f;V3 wristVel(float dt,V3 last)const{return clampLen((wristL.p-last)*(1/dt),900);}};
 struct Buzz{float t=0,f=0,a=0;void set(float T_,float F,float A){if(A>=a){t=T_;f=F;a=A;}}};
 struct ReloadOut{bool eject=false,insert=false,shell=false,chambered=false,dry=false,grabbed=false,slap=false;       // things that happened this frame
-  T seated;bool seatedOn=true;T held;bool heldOn=false;T drop;bool dropOn=false;float slide=0;bool block=false;T wrist;float wristW=0;int pose=-1;Buzz buzz[2];float guide=0,along=0;bool nearPouch=false;float open=0;T openPart;unsigned snd=0;Mark mark=Mark::None;T markAt;float reachMag=1e9f,reachRack=1e9f;};   // reach: how far your hand is, 1 is just close enough
+  T seated;bool seatedOn=true;T held;bool heldOn=false;T drop;bool dropOn=false;float slide=0;bool block=false;T wrist;float wristW=0;int pose=-1;Buzz buzz[2];float guide=0,along=0;bool nearPouch=false;float open=0;V3 pumpBy;/* how far the pump, and the hand on it, are from where they rest */T openPart;unsigned snd=0;Mark mark=Mark::None;T markAt;float reachMag=1e9f,reachRack=1e9f;};   // reach: how far your hand is, 1 is just close enough
 class Reload{
 public:
   enum Mag{Seated,Leaving,Out};enum Hand{Free,Holding,Pulling,Racking};
@@ -35,7 +35,7 @@ public:
     // --- fired: the last round leaves the slide back
     if(rocket){if(in.rounds==0&&mag==Seated&&hand!=Holding){mag=Out;chamber=false;locked=false;}else if(in.rounds>0&&mag!=Seated&&hand!=Holding&&lastRounds==0){mag=Seated;chamber=true;}}
     else if(lastRounds>0&&in.rounds==0&&mag==Seated&&chamber){chamber=false;locked=!shells&&!bolt&&!in.cycle&&!manual&&!k.slaps();}
-    if(in.cycle&&bolt&&in.rounds>0){cyc=kCyc;}else if(in.cycle&&!rocket&&!open_){manual=true;if(rules.mode>=2){chamber=false;locked=false;}}lastRounds=in.rounds;
+    if(in.cycle&&bolt&&in.rounds>0){cyc=kCyc;}else if(in.cycle&&!rocket&&!open_){manual=true;owed=true;if(rules.mode>=2){chamber=false;locked=false;}}lastRounds=in.rounds;
     if(in.rounds>0&&mag==Seated&&!chamber&&rules.mode<2&&hand!=Racking){chamber=true;locked=false;o.chambered=true;}
     // --- B button: slide release if it is back on a loaded magazine, otherwise the magazine catch
     if(rel){
@@ -52,7 +52,14 @@ public:
     // --- left hand
     V3 magPt=xf(in.gun,k.seat.p);V3 grabPt=k.pose[SlotMag].ok?xf(in.gun*k.seat*k.pose[SlotMag].hand,in.palmLlocal):magPt-rot(in.gun.r,k.in)*(k.depth*.6f);
     V3 shutPt=in.gun.p,brk=in.gun.p;if(open_&&k.openOk){T c=k.openRest*vr::inv(k.openAt)*k.seat;brk=xf(in.gun,c.p);shutPt=xf(in.gun*o_open(k),ixf(k.openRest,k.palmR+k.fwd()*20.f+k.up()*4.f));}
-    const bool canRack=k.rackOk&&!open_&&!rocket;const T rackNow=rackAt(k,slide);V3 rackPt=k.pose[SlotRack].ok?xf(in.gun*rackNow*k.pose[SlotRack].hand,in.palmLlocal):xf(in.gun*rackNow,V3{});
+    const bool pump=rules.pumpHold&&shells&&!bolt&&k.rackOk&&byHand;const bool canRack=k.rackOk&&!open_&&!rocket&&!pump;
+    if(pump){const float tr=clampf(k.travel*.8f,4,9),a=in.along<1e8f?in.along:dot(ixf(in.gun,in.palmL),k.back);
+      if(owed&&in.busy){if(!pumpOn){pumpOn=true;pump0=a-slide*tr;}float s=(a-pump0)/tr;if(s>1){pump0=a-tr;s=1;}else if(s<0){pump0=a;s=0;}/* both ends follow your hand, so turning round is felt at once */s=slide+clampf(s-slide,-dt/.03f,dt/.03f);
+        if(int(s*6)!=int(slide*6))o.buzz[0].set(.01f,150+90*s,.2f+.25f*s);slide=s;if(s>.80f&&!clacked){clacked=true;o.snd|=SndBack;o.buzz[0].set(.03f,85,.8f);o.buzz[1].set(.02f,90,.4f);}
+        if(clacked&&s<.12f){owed=clacked=pumpOn=false;slide=0;if(mag==Seated&&in.rounds>0)close(o);else o.snd|=SndHome;o.buzz[0].set(.04f,75,.9f);}}
+      else pumpOn=false;
+      if(!owed){slide=std::max(0.f,slide-dt/.03f);if(!chamber&&mag==Seated&&in.rounds>0){chamber=true;locked=false;o.chambered=true;}}   // loaded from empty: it was pumped already
+    }const T rackNow=rackAt(k,slide);V3 rackPt=k.pose[SlotRack].ok?xf(in.gun*rackNow*k.pose[SlotRack].hand,in.palmLlocal):xf(in.gun*rackNow,V3{});
     float dp=std::min(len(in.palmL-in.pouch[0]),len(in.palmL-in.pouch[1]));o.nearPouch=hand==Free&&dp<rules.pouchR;if(o.nearPouch&&!wasNear&&in.spare)o.buzz[0].set(.02f,150,.25f);wasNear=o.nearPouch;
     // you can take a slide anywhere along it, and a magazine anywhere down its length
     auto seg=[](V3 p,V3 a,V3 b){V3 d=b-a;float t=clampf(dot(p-a,d)/std::max(1e-3f,dot(d,d)),0,1);return len(p-(a+d*t));};V3 bk=rot(in.gun.r,k.back),dn=rot(in.gun.r,k.in)*-1.f;
@@ -101,9 +108,9 @@ public:
     settle*=std::exp(-dt/(soft?.045f:.012f));
     if(auto_>0&&hand!=Racking){float was=auto_;auto_-=dt;const float D=kWork;if(was>D*.62f&&auto_<=D*.62f){o.snd|=SndBack;o.buzz[1].set(.025f,95,.6f);}float u=1-clampf(auto_/D,0,1);slide=u<.42f?sstep(0,.42f,u):u<.55f?1.f:1-sstep(.55f,1,u);if(auto_<=0){auto_=0;slide=0;if(mag==Seated&&in.rounds>0)close(o);}}
     else if(cyc>0&&hand!=Racking&&!locked){cyc=std::max(0.f,cyc-dt);float u=1-cyc/kCyc;slide=u<.18f?0.f:u<.5f?sstep(.18f,.5f,u):u<.62f?1.f:1-sstep(.62f,.95f,u);}
-    else if(hand!=Racking){cyc=0;if(sl_)notch+=clampf((locked?1.f:0.f)-notch,-dt/.03f,dt/.07f);float goal=locked?1.f:0.f;slide+=clampf(goal-slide,-dt/.028f,dt/.02f);}
+    else if(hand!=Racking&&!pump){cyc=0;if(sl_)notch+=clampf((locked?1.f:0.f)-notch,-dt/.03f,dt/.07f);float goal=locked?1.f:0.f;slide+=clampf(goal-slide,-dt/.028f,dt/.02f);}
     {bool want=open_&&(mag!=Seated||(!chamber&&in.rounds>0));open+=clampf((want?1.f:0.f)-open,-dt/.06f,dt/.09f);o.open=open;if(k.openOk){float e=open*open*(3-2*open);o.openPart={slerp(k.openRest.r,k.openAt.r,e),lerp(k.openRest.p,k.openAt.p,e),k.openRest.s};}}
-    T s=k.seat;s.p+=k.in*(settle-(hand==Pulling?pulled:0));if(k.openOk)s=o.openPart*vr::inv(k.openAt)*s;o.seated=in.gun*s;o.seatedOn=mag==Seated&&k.kind!=RKind::Cylinder&&!(breech&&(in.rounds<=0||slide<.25f));o.slide=slide;
+    T s=k.seat;s.p+=k.in*(settle-(hand==Pulling?pulled:0));if(k.openOk)s=o.openPart*vr::inv(k.openAt)*s;o.seated=in.gun*s;if(pump)o.pumpBy=rackAt(k,slide).p-rackAt(k,0).p;o.seatedOn=mag==Seated&&k.kind!=RKind::Cylinder&&!(breech&&(in.rounds<=0||slide<.25f));o.slide=slide;
     if(hand==Pulling&&k.pose[SlotMag].ok){o.wrist=o.seated*k.pose[SlotMag].hand;o.wrist.s=1;o.wristW=1;o.pose=SlotMag;}
     if(hand==Racking){if(k.pose[SlotRack].ok){o.wrist=in.gun*rackAt(k,slide)*k.pose[SlotRack].hand;o.wrist.s=1;o.wristW=1;}o.pose=SlotRack;}
     if(dropT>0){dropT-=dt;dv.z-=980*dt;dp_.p+=dv*dt;dp_.r=norm(fromRotvec(dw*dt)*dp_.r);if(dp_.p.z<in.floorZ+2&&dv.z<0){dp_.p.z=in.floorZ+2;dv.z=dv.z<-120?-dv.z*.28f:0;dv.x*=.55f;dv.y*=.55f;dw=dw*.35f;}}o.drop=dp_;o.dropOn=dropT>0;
@@ -112,11 +119,11 @@ public:
     // --- what to do next, for the marker
     if(hand==Holding){o.mark=Mark::Well;o.markAt=in.gun*k.seat;}
     else if(hand==Free){guideNow=0;if(open_&&k.openOk&&mag==Seated&&!chamber&&in.rounds==0&&in.spare){o.mark=Mark::Rack;o.markAt={in.gun.r,brk,1};}else if(open_&&k.openOk&&mag==Seated&&!chamber&&in.rounds>0&&open>.9f){o.mark=Mark::Rack;o.markAt={in.gun.r,shutPt,1};}else if(!shells&&mag!=Seated&&in.spare)o.mark=Mark::Pouch;else if(breech&&slide>.6f&&in.spare&&in.rounds<in.maxRounds&&in.maxRounds>1&&clock-lastIn<1.6)o.mark=Mark::Pouch;else if(mag==Seated&&!chamber&&in.rounds>0&&canRack&&auto_<=0){o.mark=Mark::Rack;o.markAt={in.gun.r,rackPt,1};}
-      else if(breech&&in.rounds==0&&in.spare){if(slide<.6f){o.mark=Mark::Rack;o.markAt={in.gun.r,rackPt,1};}else o.mark=Mark::Pouch;}else if(shells&&in.spare&&in.rounds==0)o.mark=Mark::Pouch;else if(in.rounds==0&&mag==Seated&&!shells&&!open_&&in.spare){o.mark=Mark::Magazine;o.markAt=o.seated;}}o.guide=hand==Holding?guideNow:0;return o;}
+      else if(breech&&in.rounds==0&&in.spare){if(slide<.6f){o.mark=Mark::Rack;o.markAt={in.gun.r,rackPt,1};}else o.mark=Mark::Pouch;}else if(pump&&owed&&!in.busy&&in.rounds>0){o.mark=Mark::Rack;o.markAt={in.gun.r,rackPt,1};}else if(shells&&in.spare&&in.rounds==0)o.mark=Mark::Pouch;else if(in.rounds==0&&mag==Seated&&!shells&&!open_&&in.spare){o.mark=Mark::Magazine;o.markAt=o.seated;}}o.guide=hand==Holding?guideNow:0;return o;}
   T rackAt(const Kit&k,float s)const{return vr::rackAt(k,s,k.slaps()?notch:0);}
 private:
   float gripOff=9;V3 relV;T o_open(const Kit&k)const{float e=open*open*(3-2*open);return{slerp(k.openRest.r,k.openAt.r,e),lerp(k.openRest.p,k.openAt.p,e),k.openRest.s};}
-  static constexpr float kWork=.30f,kCyc=.70f;float cyc=0;bool soft=false;double lastIn=-9;bool wasReach=false,went=false,latch=false,manual=false;float auto_=0,lift=0,lift0=0,notch0=0,nref=0,above=9;bool nset=false,prOk=false;V3 hold0,lastPr;
+  static constexpr float kWork=.30f,kCyc=.70f;float cyc=0;bool owed=false,pumpOn=false;float pump0=0;bool soft=false;double lastIn=-9;bool wasReach=false,went=false,latch=false,manual=false;float auto_=0,lift=0,lift0=0,notch0=0,nref=0,above=9;bool nset=false,prOk=false;V3 hold0,lastPr;
   bool wasGrip=false,wasRel=false,wasTrig=false,wasNear=false,clacked=false,spent=false;int lastRounds=-1,tick=0;float pull0=0,peak=0,pulled=0,settle=0,depthMax=0,guideNow=0,leave=0,dropT=0,follow=0;Q lastGun;float spin=0;double clock=0;T dp_,lastWrist;V3 dv,dw,lastL;
   Reload keep()const{Reload r;r.rules=rules;r.wasGrip=wasGrip;r.wasRel=wasRel;r.wasTrig=wasTrig;r.latch=wasTrig;return r;}
   // finish loading: let a held slide go, snap an open gun shut, or run the action once

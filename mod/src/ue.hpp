@@ -1,6 +1,10 @@
 // Thin layer over UEVR's C API. Everything is looked up by reflected name.
 #pragma once
+#ifdef _WIN32
+#include <winsock2.h>
+#endif
 #include <windows.h>
+#include <tlhelp32.h>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -59,15 +63,22 @@ inline Fn fSetWT{&cScene,L"K2_SetWorldTransform"},fGetWT{&cScene,L"K2_GetCompone
 inline Prop pAttParent{&cScene,L"AttachParent",0xc0},pAttSocket{&cScene,L"AttachSocketName",0xc8},pRoot{&cActor,L"RootComponent",0x130},pEquip{&cHuman,L"EquipmentActors",0xf68},pEquipIx{&cHuman,L"EquippedIndex",0x1318},pPCM{&cPC,L"PlayerCameraManager",0x2b8},
   pSkelMesh{&cSkin,L"SkeletalMesh",0x480},pAnimOpt{&cSkin,L"VisibilityBasedAnimTickOption",0x604},pCharMesh{&cALS,L"Mesh",0x280},pMove{&cALS,L"CharacterMovement",0x288},pAimRot{&cALS,L"AimingRotation",0x740},pSliding{&cALS,L"bIsSliding",0},
   pHands{&cGLPCM,L"FPHands",0x28d0},pCamState{&cGLPCM,L"CamState",0x29c1},pProxy{&cGLPCM,L"ProxyHandTool",0x2a70},pFPBoard{&cGLPCM,L"HoverboardComp",0x2940},pFPLegs{&cGLPCM,L"HoverboardLegs",0x2948},pThrow{&cGLPCM,L"ThrowingClass",0x2a78},
-  pCurTool{&cHuman,L"CurrentHandTool",0x1350},pReloading{&cHuman,L"bIsReloading",0},pGrapState{&cHuman,L"GrappleState",0x1838},pSolidRope{&cHuman,L"bRepUseSolidRopeGrapple",0},pGrapRes{&cHuman,L"CurrentGrappleResult",0x15e0},pBoard{&cHuman,L"HoverboardMesh",0x19a0},pWallrun{&cHuman,L"bWasWallrunLastFrame",0},
+  pCurTool{&cHuman,L"CurrentHandTool",0x1350},pReloading{&cHuman,L"bIsReloading",0},pGrapState{&cHuman,L"GrappleState",0x1838},pWallDist{&cHuman,L"SurfWallCheckDist",0xcc8},pWallSpeed{&cHuman,L"MinimumWallGrindSpeed",0x2204},pWallAir{&cHuman,L"MinAirtimeToGrind",0x2214},pSolidRope{&cHuman,L"bRepUseSolidRopeGrapple",0},pGrapRes{&cHuman,L"CurrentGrappleResult",0x15e0},pBoard{&cHuman,L"HoverboardMesh",0x19a0},pWallrun{&cHuman,L"bWasWallrunLastFrame",0},
   pAA1{&cHuman,L"AutoAimRadius",0x2100},pAA2{&cHuman,L"AutoAimRadiusNew",0x2104},pGrapR{&cHuman,L"GrappleHookRadius",0x1500},pGrapL{&cHuman,L"GrappleHookLength",0x14f4},pGrapHL{&cHuman,L"HaloGrappleHookLength",0x14f8},pGrapPot{&cHuman,L"PotentialGrappleResult",0x1638},pGrapKeep{&cHuman,L"PreserveGrappleDot",0x1820},pGrapDot{&cHuman,L"GrappleDotProductToKillHook",0x15dc},
   pHolder{&cHandTool,L"Holder",0x358},pBurst{&cWeapon,L"CurrentBurstCounter",0x544};
 inline Class cMove{L"Class /Script/Engine.MovementComponent"};inline Prop pVel{&cMove,L"Velocity",0xc4},pCursor{&cPC,L"bShowMouseCursor",0},pMode{&cCMC,L"MovementMode",0x168};
+// --- how big the world is. The game builds everybody 1.84 times life size (its player is 3.3 m tall), so in a headset the plain truth is a world of giants.
+// All of the mod's own rules are in real centimetres. Every place, size and speed that comes from the engine is divided by kBig on the way in and
+// multiplied by it on the way out, here and nowhere else. What is attached to something (a relative place) needs no change
+inline float big=1;
+inline V3 inV(V3 v){return v*(1/big);}inline V3 outV(V3 v){return v*big;}
+inline T inT(T t){t.p=inV(t.p);t.s/=big;return t;}inline T outT(T t){t.p=outV(t.p);t.s*=big;return t;}
+inline FTransform outF(FTransform f){f.t=outV(f.t);f.s=outV(f.s);return f;}
 // --- typed calls
 inline int fastWT=0;   // reads the cached world transform straight from the component once proven identical to the engine's answer
-inline T getWT(Obj*c){auto*d=(FTransform*)((uint8_t*)c+0x1c0);if(fastWT>0)return toT(*d);struct alignas(16){FTransform r;}p;fGetWT.call(c,&p);if(fastWT<=0&&fastWT>-3){bool same=std::fabs(d->t.x-p.r.t.x)+std::fabs(d->t.y-p.r.t.y)+std::fabs(d->t.z-p.r.t.z)<.01f&&std::fabs(std::fabs(qdot(d->r,p.r.r))-1)<1e-4f&&std::fabs(d->s.x-p.r.s.x)<1e-4f;static int good=0;if(!same)fastWT--;else if(++good>=8){fastWT=1;log("fast path: component transforms");}}return toT(p.r);}
-inline void setWT(Obj*c,const T&t){struct alignas(16){FTransform t;bool sweep;uint8_t pad[3];Hit h;bool tele;uint8_t pad2[3];}p{};static_assert(offsetof(decltype(p),h)==52&&offsetof(decltype(p),tele)==188);p.t=fromT(t);p.tele=true;fSetWT.call(c,&p);}
-inline T socket(Obj*c,FName n,int space){struct alignas(16){FName n;uint8_t s;uint8_t pad[7];FTransform r;}p{};p.n=n;p.s=(uint8_t)space;fSock.call(c,&p);return toT(p.r);}   // 0 world, 2 component
+inline T getWT(Obj*c){auto*d=(FTransform*)((uint8_t*)c+0x1c0);if(fastWT>0)return inT(toT(*d));struct alignas(16){FTransform r;}p;fGetWT.call(c,&p);if(fastWT<=0&&fastWT>-3){bool same=std::fabs(d->t.x-p.r.t.x)+std::fabs(d->t.y-p.r.t.y)+std::fabs(d->t.z-p.r.t.z)<.01f&&std::fabs(std::fabs(qdot(d->r,p.r.r))-1)<1e-4f&&std::fabs(d->s.x-p.r.s.x)<1e-4f;static int good=0;if(!same)fastWT--;else if(++good>=8){fastWT=1;log("fast path: component transforms");}}return inT(toT(p.r));}
+inline void setWT(Obj*c,const T&t){struct alignas(16){FTransform t;bool sweep;uint8_t pad[3];Hit h;bool tele;uint8_t pad2[3];}p{};static_assert(offsetof(decltype(p),h)==52&&offsetof(decltype(p),tele)==188);p.t=fromT(outT(t));p.tele=true;fSetWT.call(c,&p);}
+inline T socket(Obj*c,FName n,int space){struct alignas(16){FName n;uint8_t s;uint8_t pad[7];FTransform r;}p{};p.n=n;p.s=(uint8_t)space;fSock.call(c,&p);return space?toT(p.r):inT(toT(p.r));}   // 0 world, 2 component
 inline bool hasSocket(Obj*c,FName n){struct{FName n;bool r;}p{n,false};fHasSock.call(c,&p);return p.r;}
 inline void bool1(Fn&f,Obj*c,bool v){struct{bool v;uint8_t pad[7];}p{v,{}};f.call(c,&p);}
 inline void visible(Obj*c,bool v,bool kids=false){struct{bool v,k;uint8_t pad[6];}p{v,kids,{}};fVis.call(c,&p);}
@@ -75,11 +86,11 @@ inline Obj* addComp(Obj*actor,Class&c){auto*k=c.get();return k&&actor?P->sdk->fu
 inline void destroy(Obj*actor,Obj*comp){struct{Obj*c;}p{comp};fDestroy.call(actor,&p);}
 inline bool sphere(Obj*world,V3 a,V3 b,float r,Obj**ignore,int n,Hit&h,bool exact=false/* the drawn triangles, not the simple shape */){struct alignas(8){Obj*w;V3 s,e;float r;uint8_t ch;bool cx;uint8_t pad[2];TArr ig;uint8_t dbg;uint8_t pad2[3];Hit h;bool self;uint8_t pad3[3];float c1[4],c2[4];float t;bool ret;uint8_t pad4[3];}p{};
   static_assert(offsetof(decltype(p),ig)==40&&offsetof(decltype(p),h)==60&&offsetof(decltype(p),self)==196&&offsetof(decltype(p),t)==232&&offsetof(decltype(p),ret)==236);
-  static Obj*cdo=nullptr;if(!cdo&&cKSL.get())cdo=P->sdk->uclass->get_class_default_object((UEVR_UClassHandle)cKSL.c);p.w=world;p.s=a;p.e=b;p.r=r;p.ch=0;p.cx=exact;p.ig={ignore,n,n};p.self=true;if(!fTrace.call(cdo,&p))return false;h=p.h;return p.ret;}
+  static Obj*cdo=nullptr;if(!cdo&&cKSL.get())cdo=P->sdk->uclass->get_class_default_object((UEVR_UClassHandle)cKSL.c);p.w=world;p.s=outV(a);p.e=outV(b);p.r=r*big;p.ch=0;p.cx=exact;p.ig={ignore,n,n};p.self=true;if(!fTrace.call(cdo,&p))return false;h=p.h;h.loc=inV(h.loc);h.impact=inV(h.impact);h.start=inV(h.start);h.end=inV(h.end);h.dist/=big;h.pen/=big;return p.ret;}
 inline bool simulating(Obj*c,FName b){struct{FName b;bool r;uint8_t pad[3];}p{b,false,{}};fSim.call(c,&p);return p.r;}
 inline float massOf(Obj*c){struct{float m;}p{0};fMass.call(c,&p);return p.m;}
-inline V3 velAt(Obj*c,V3 at,FName b){struct{V3 at;FName b;V3 r;}p{at,b,{}};fGetLin.call(c,&p);return p.r;}
-inline void setVel(Fn&f,Obj*c,V3 v,FName b){struct{V3 v;bool add;uint8_t pad[3];FName b;}p{v,false,{},b};static_assert(offsetof(decltype(p),b)==16);f.call(c,&p);}
-inline void impulse(Obj*c,V3 i,V3 at,FName b){struct{V3 i,at;FName b;}p{i,at,b};fImpulse.call(c,&p);}
+inline V3 velAt(Obj*c,V3 at,FName b){struct{V3 at;FName b;V3 r;}p{outV(at),b,{}};fGetLin.call(c,&p);return inV(p.r);}
+inline void setVel(Fn&f,Obj*c,V3 v,FName b){struct{V3 v;bool add;uint8_t pad[3];FName b;}p{&f==&fSetLin?outV(v):v,false,{},b};static_assert(offsetof(decltype(p),b)==16);f.call(c,&p);}
+inline void impulse(Obj*c,V3 i,V3 at,FName b){struct{V3 i,at;FName b;}p{outV(i),outV(at),b};fImpulse.call(c,&p);}
 inline void launch(Obj*pawn,V3 v){struct{V3 v;bool xy,z;uint8_t pad[2];}p{v,true,true,{}};fLaunch.call(pawn,&p);}
 }

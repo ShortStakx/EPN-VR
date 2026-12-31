@@ -1,4 +1,4 @@
-# EPN-VR 1.6.3 for Echo Point Nova
+# EPN-VR 1.7 for Echo Point Nova
 
 By **Stak Creations**. Unofficial fan mod, not connected with the makers of the game.
 
@@ -171,7 +171,7 @@ Send me `%APPDATA%\UnrealVRMod\Greylock-Win64-Shipping\epnvr_log.txt`. It lists 
 | Board too big or small | Settings > Movement > Hoverboard size |
 | Shadow or mirror slows things down | Settings > Performance, turn My whole body casts a shadow off. Keep the mirror off while playing |
 | Too much going on | Settings > Senses. Turn Layered vibration off first |
-| Low frame rate | Effects cut to 2, then UEVR resolution scale 0.8, then game shadows down |
+| Low frame rate | Headset to 72 Hz, Effects cut to 2, then Headset resolution to 50 and restart, then send me the log |
 | Pushed around when you don't want it | Script UI > Physics, turn off climb/vault/push |
 | Crash on inject | Remove `plugins\epnvr.dll`. If plain UEVR also crashes, it is not this mod |
 
@@ -191,9 +191,14 @@ Not simulated: arms getting pinned or tangled, wrestling enemies body to body, a
 
 ## Performance
 - The mod itself does very little per frame; the settings page shows its real cost in milliseconds, and the log records it every 30 seconds.
-- **Adaptive resolution** drops the render scale only when frames are missed (never under 70%), then climbs back. Turn it off if you use DLSS.
-- **Skip what you cannot see** drops hidden objects and far shadows, pauses enemies' animation behind you, and uses simpler shapes far away. It is set once per life, because changing it while you play causes small stalls.
-- **Effects cut** has three levels: none, balanced (default), fast.
+- **Effects cut** is automatic (-1): the mod looks at your graphics card and picks a set. 0 changes nothing, 1 is for cards like an RTX 3050, 2 for cards like a GTX 1650.
+- **Headset resolution** is automatic (0): the picture handed to the headset is made no larger than your card can fill. It is chosen when the game starts, so a change needs a restart.
+- **Adaptive resolution** follows the card's real working time. It cuts glass and sparks first, then resolution, never under Lowest resolution, and climbs back. A slow processor or a loading screen no longer costs you picture.
+- **Upscaling**: 1 rebuilds a smaller picture in the anti-aliasing, 0 stretches it like the flat game does. Try 0 if outlines shimmer. 2 is DLSS, a test for RTX cards. On a 3050 it probably costs more than it saves.
+- **Foveated rendering** is a test. The mod measures whether it helps on your card and turns it off again if it does not. The log says which.
+- **Culling** drops hidden objects and far shadows, and uses simpler shapes far away.
+- Set your headset to 72 or 80 Hz. At 120 Hz a frame that is a little late drops you to 40.
+- Every 30 seconds the log says what holds the game back. None of this touches the game's own settings files, and turning the mod off gives the game its values back.
 - UEVR's object tracker is left off, because the mod doesn't need it and it slows down every object the game creates.
 
 Remove it by deleting the profile folder. No game files are changed.

@@ -46,10 +46,12 @@ struct ArmHud{static constexpr int N=4;Panel plate{64,64};   // the HUD is light
     if(!enlarge(q.r,a.k)){a.k=1;log("arm hud: %s cannot be drawn larger",a.say);}
     a.c=addComp(g.pawn,cWC);if(!a.c){lose(a,"it cannot be placed in the world");return false;}track(a.c);visNow.erase(a.c);bool1(fShadow,a.c,false);struct{uint8_t v;uint8_t pad[7];}nc{0,{}};fColl.call(a.c,&nc);if(pWcBlend.offset()>0)pWcBlend.set<uint8_t>(a.c,2);if(pWcRedraw.offset()>0)pWcRedraw.set<float>(a.c,1/40.f);
     bool1(fWcTwo,a.c,true);bool1(fWcOff,a.c,true);size(a);struct{Obj*w;}s{q.r};fWcSet.call(a.c,&s);a.st=ArmPart::Warm;a.at=t;a.shot=a.tries=0;log("arm hud: %s is %s in %s",a.say,nameOf(cls(o)).c_str(),nameOf(k).c_str());return true;}
+  // Reading a dot back makes the whole renderer wait: 230 ms the first time. Once seen in this version of the game, it is not asked again
+  static float gameStamp(){static float v=0;if(!v){auto*b=(const uint8_t*)GetModuleHandleW(nullptr);uint32_t s=0;if(b)memcpy(&s,b+PEView::u32(b+0x3c)+8,4);v=1+(float)(s%999983);}return v;}
   // out of sight, but drawn: is there really a picture? The hearts always have something in them, so a few single dots of theirs are read back, one every few frames, only this once
   void warm(ArmPart&a,double t){if(!alive(a.c)||!a.w.ok()){lose(a,"it went away");return;}{T q{Q{},getWT(g.mesh).p,.0004f};setWT(a.c,q);show(a.c,true);}double d=t-a.at;if(d<.6)return;struct{Obj*r;}rt{nullptr};fWcRT.call(a.c,&rt);struct{Obj*m;}mi{nullptr};bool mat=!fWcMI.get()||(fWcMI.call(a.c,&mi)&&mi.m);
     if(!rt.r||!mat){if(d>4)lose(a,!rt.r?"it is never drawn":"it has no material");return;}
-    if(&a==&p[0]&&fPixel.get()){if(tickNo%7)return;constexpr int X=9,Y=6;if(a.shot<X*Y){int i=(a.shot++*23)%(X*Y);struct{Obj*w,*rt;int x,y;uint8_t c[4];uint8_t pad[4];}q{ctx(),rt.r,(int)(a.W*a.k*(i%X+.5f)/X),(int)(a.H*a.k*(i/X+.5f)/Y),{},{}};static_assert(offsetof(decltype(q),c)==24);if(fPixel.call(cdo(cRen),&q)&&!q.c[3])return;}
+    if(&a==&p[0]&&fPixel.get()&&cfg.hud_seen!=gameStamp()){if(tickNo%7)return;constexpr int X=9,Y=6;if(a.shot<X*Y){int i=(a.shot++*23)%(X*Y);struct{Obj*w,*rt;int x,y;uint8_t c[4];uint8_t pad[4];}q{ctx(),rt.r,(int)(a.W*a.k*(i%X+.5f)/X),(int)(a.H*a.k*(i/X+.5f)/Y),{},{}};static_assert(offsetof(decltype(q),c)==24);if(fPixel.call(cdo(cRen),&q)&&!q.c[3])return;cfg.hud_seen=gameStamp();cfgDirty=true;}
       else{if(a.tries++<1){a.shot=0;a.at=t+2;filled=false;log("arm hud: %s look empty, trying again",a.say);return;}lose(a,"it stays empty");return;}}
     a.st=ArmPart::Good;show(a.c,false);log("arm hud: %s ready, %.0f x %.0f, %.1f dots to one",a.say,a.W,a.H,a.k);}
   // once per tick, on the game's own time

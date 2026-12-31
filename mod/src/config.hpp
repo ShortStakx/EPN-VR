@@ -1,4 +1,5 @@
 #pragma once
+#include <cstring>
 // key, type(b/f/i), default, min, max, label, group
 #define EPN_CONFIG(X) \
  X(enabled,b,1,0,1,"Mod enabled","General") \
@@ -17,7 +18,11 @@
  X(fit_shoulder,f,0,0,46,"Shoulder width","Body") \
  X(fit_height,f,0,0,215,"Height","Body") \
  X(fit_pose,b,1,0,1,"Fit body in T-pose","Body") \
+ X(fit_world,b,1,0,1,"Eyes at my own height","Body") \
+ X(world_size,f,0,0,2.6,"World size","Body") \
+ X(fit_again,b,0,0,1,"Measure me again","Body") \
  X(elbow_wrist,b,1,0,1,"Elbows follow wrists","Body") \
+ X(arm_tracking,b,1,0,1,"Tracked elbows","Body") \
  X(solid_torso,b,1,0,1,"Solid torso","Body") \
  X(help_reach,b,1,0,1,"Shoulder reach","Body") \
  X(mirror,b,0,0,1,"Mirror","Body") \
@@ -98,17 +103,22 @@
  X(board_hold,b,1,0,1,"Hold to ride hoverboard","Movement") \
  X(board_stay,b,1,0,1,"Hoverboard stays on","Movement") \
  X(grapple_yank,f,1,0,2,"Grapple yank","Movement") \
+ X(wall_run,b,1,0,1,"Wall run without holding the board","Movement") \
  X(board_size,f,0.68,0.4,1.2,"Hoverboard size","Movement") \
  X(board_lean,f,0.7,0,1.5,"Hoverboard lean","Movement") \
  X(board_tuck,f,0.5,0,1,"Hoverboard tuck","Movement") \
- X(throw_hand,b,1,0,1,"Throw from chest","Movement") \
+ X(throw_hand,b,1,0,1,"Throw by hand","Movement") \
  X(fist_slow,b,0,0,1,"Fist slow motion","Movement") \
  X(culling,b,1,0,1,"Culling","Performance") \
  X(anim_culling,b,1,0,1,"Animation culling","Performance") \
  X(lod_boost,f,1,0,3,"LOD distance","Performance") \
  X(adaptive_res,b,1,0,1,"Adaptive resolution","Performance") \
  X(min_scale,i,70,50,100,"Lowest resolution","Performance") \
- X(perf_preset,i,1,0,2,"Effects cut","Performance") \
+ X(perf_preset,i,-1,-1,2,"Effects cut (-1 automatic)","Performance") \
+ X(eye_res,i,0,0,150,"Headset resolution","Performance") \
+ X(upscaler,i,1,0,2,"Upscaling (0 game, 1 temporal, 2 DLSS)","Performance") \
+ X(foveated,b,0,0,1,"Foveated rendering","Performance") \
+ X(perf_test,b,0,0,1,"Test my PC","Performance") \
  X(body_shadow,b,1,0,1,"Body shadow","Performance") \
  X(remap,b,1,0,1,"VR buttons","Controls") \
  X(ads_two_hand,b,0,0,1,"Two-hand aim zoom","Controls") \
@@ -143,7 +153,13 @@
  X(fore_rx,f,0,-1,1,"Forearm in the hand","Hidden") \
  X(fore_ry,f,0,-1,1,"Forearm in the hand","Hidden") \
  X(fore_rz,f,0,-1,1,"Forearm in the hand","Hidden") \
- X(cfg_ver,i,9,0,99,"Settings version","Hidden") \
+ X(hud_seen,i,0,0,1000000,"Arm HUD proven","Hidden") \
+ X(fore_sure,f,0,0,1,"Forearm known","Hidden") \
+ X(perf_found,i,0,0,65535,"What the test found","Hidden") \
+ X(seen_eye,f,0,0,225,"Eyes above your floor","Hidden") \
+ X(seen_arm,f,0,0,80,"Longest reach seen","Hidden") \
+ X(game_eye,f,0,0,215,"Eyes in the game","Hidden") \
+ X(cfg_ver,i,10,0,99,"Settings version","Hidden") \
  X(comfort,b,1,0,1,"Comfort camera","General") \
  X(log_verbose,b,0,0,1,"Verbose log","General")
 struct Config{
@@ -159,8 +175,13 @@ EPN_CONFIG(X)
 };
 
 // settings from an older version: only what that version meant differently is touched
-inline bool carryOver(Config&c,int ver,bool any,bool hasTight){if(!any||ver>=9)return false;if(ver<5){c.body_shadow=1;if(!hasTight||c.weight<=.351f)c.weight=.5f;if(c.inertia>.699f&&c.inertia<.701f)c.inertia=.15f;}if(ver<7)c.body_shadow=1;
+inline bool carryOver(Config&c,int ver,bool any,bool hasTight){if(!any||ver>=10)return false;c.perf_preset=-1;c.cfg_ver=10;if(ver>=9)return true;if(ver<5){c.body_shadow=1;if(!hasTight||c.weight<=.351f)c.weight=.5f;if(c.inertia>.699f&&c.inertia<.701f)c.inertia=.15f;}if(ver<7)c.body_shadow=1;
   if(ver<8){if((int)c.bind_flip==1)c.bind_flip=0;c.empty_hand=0;if((int)c.bind_loadout==0&&(int)c.bind_menu!=16)c.bind_loadout=16;}
   // 1.0: the grapple moved to the left grip, the board to the left trigger, grenades to the left stick. Buttons you had chosen yourself stay where they are
   if((int)c.bind_grapple==5&&(int)c.bind_board==9){c.bind_grapple=7;c.bind_board=5;if((int)c.bind_power==8)c.bind_power=9;}c.fist_slow=0;
-  c.cfg_ver=9;return true;}
+  return true;}
+// body measurements: 0 is "work it out yourself", and so is anything no person has. true: something had to go
+struct BodyRange{const char*key;float lo,hi;};static const BodyRange kBody[]={{"fit_height",140,210},{"fit_arm",42,74},{"fit_shoulder",28,46}};
+inline const BodyRange*bodyRange(const char*k){for(auto&b:kBody)if(!strcmp(b.key,k))return &b;return nullptr;}
+inline bool tidy(Config&c){bool ch=false;auto z=[&](float&v,float lo,float hi){if(v!=0&&!(v>=lo&&v<=hi)){v=0;ch=true;}};z(c.fit_height,120,220);z(c.fit_arm,36,78);z(c.fit_shoulder,26,48);z(c.seen_eye,25,225);z(c.seen_arm,36,80);z(c.game_eye,90,210);
+  auto dir=[&](float&x,float&y,float&w){float n=x*x+y*y+w*w;if(n!=0&&!(n>.8f&&n<1.25f)){x=y=w=0;ch=true;}};dir(c.fore_lx,c.fore_ly,c.fore_lz);dir(c.fore_rx,c.fore_ry,c.fore_rz);return ch;}

@@ -47,7 +47,7 @@ int partIx(const std::string&n_){std::string n=lowOf(n_);static thread_local std
 // ---------------------------------------------------------------- muzzle: not every weapon has the socket on its own root
 bool findMuzzle(Obj*tool,const T&W,V3&m){auto good=[&](V3 v){return finite(v)&&len(v)>2&&len(v)<200;};if(hasSocket(gun.root,nMuzzle)){T s=socket(gun.root,nMuzzle,0);m=ixf(W,s.p);if(good(m))return true;}
   struct{Obj*c;}mc{nullptr};if(callInst(tool,L"GetMuzzleComp",&mc)&&mc.c&&isA(mc.c,cScene.get())){T s=hasSocket(mc.c,nMuzzle)?socket(mc.c,nMuzzle,0):getWT(mc.c);m=ixf(W,s.p);if(good(m))return true;}
-  struct{V3 v;}mv{};if(callInst(tool,L"GetMuzzleLocation",&mv)){m=ixf(W,mv.v);if(good(m))return true;}
+  struct{V3 v;}mv{};if(callInst(tool,L"GetMuzzleLocation",&mv)){m=ixf(W,inV(mv.v));if(good(m))return true;}
   for(size_t i=0;i<wp.at.size();i++)if(wp.at[i].bone<0&&hasSocket(wp.at[i].comp,nMuzzle)){T s=socket(wp.at[i].comp,nMuzzle,0);m=ixf(W,s.p);if(good(m))return true;}
   for(size_t i=0;i<wp.parts.size();i++)if(has(wp.parts[i].name,{"muzzle","barrel"})){m=wp.at[i].root0.p;if(good(m))return true;}return false;}
 // ---------------------------------------------------------------- kits on disk
@@ -126,9 +126,10 @@ void handlingPre(double t,V3 palmL,V3 headP,Q headQ,bool gripL){
   float yaw=headingYaw(headQ);Q y=yawQ(yaw);pouchAt[0]=headP+rot(y,{cfg.pouch_fwd,-cfg.pouch_left,-cfg.pouch_down});pouchAt[1]=pouchAt[0];
   reloadNear=false;if(manualOn&&kitReady()&&!recording){T G=lastG;G.p+=camP_-lastGcam;/* where it is now, not where it was a frame ago: at 40 m/s that is half a metre */float df=len(palmL-xf(G,gun.palmL))/11;float dr=1e9f,dm=1e9f;if(!two.held&&rel.hand==Reload::Free){dr=ro.reachRack;dm=ro.reachMag;}pouchR_=cfg.pouch_size*(1+.4f*sstep(700,2500,speedNow));bool pouch=len(palmL-pouchAt[0])<pouchR_;bool needs=!rel.chamber&&rel.mag==Reload::Seated;   // a gun waiting for its slide gives the slide first call
     reloadNear=rel.busy()||pouch||(!two.held&&((dr<1&&dr<df*(needs?2.2f:1.f))||(dm<1&&dm<df&&(roundsNow==0||dm<.55f))));}(void)gripL;}
+float foreAlong=1e9f;
 void handlingStep(double t,float dt,const T&G,V3 gunVel,T wristL,V3 palmL,bool gripL,float floorZ){
   bool run=manualOn&&kitReady()&&!recording;ro=ReloadOut{};if(!run){blockFire=false;blockTrigger=false;lastG=G;lastGcam=camP_;return;}
-  ReloadIn in;lastPalm=palmL;in.dt=dt;in.gun=G;in.wristL=wristL;in.palmL=palmL;in.palmLlocal=hArms[L].palm;in.gripL=gripL;in.busy=two.held;unsigned btn=rawButtons.load();in.release=actReload;(void)btn;in.trigger=trigNow>.24f;in.pouch[0]=pouchAt[0];in.pouch[1]=pouchAt[1];in.gunVel=gunVel;in.rounds=roundsNow;in.maxRounds=maxNow;in.spare=spareNow;in.floorZ=floorZ;if(kit.boltGun())idleBolt();else if(kit.cycles||cycleAsked)freeBolt();in.cycle=cycleAsked||(kit.cycles&&shotsNow>0);cycleAsked=false;rel.rules.triggerRacks=cfg.trigger_racks>0;
+  ReloadIn in;lastPalm=palmL;in.dt=dt;in.gun=G;in.wristL=wristL;in.palmL=palmL;in.palmLlocal=hArms[L].palm;in.gripL=gripL;in.busy=two.held;in.along=foreAlong;unsigned btn=rawButtons.load();in.release=actReload;(void)btn;in.trigger=trigNow>.24f;in.pouch[0]=pouchAt[0];in.pouch[1]=pouchAt[1];in.gunVel=gunVel;in.rounds=roundsNow;in.maxRounds=maxNow;in.spare=spareNow;in.floorZ=floorZ;if(kit.boltGun())idleBolt();else if(kit.cycles||cycleAsked)freeBolt();in.cycle=cycleAsked||(kit.cycles&&shotsNow>0);cycleAsked=false;rel.rules.triggerRacks=cfg.trigger_racks>0;rel.rules.pumpHold=cfg.two_hand>0;
   rel.rules.mode=(int)cfg.manual_reload;rel.rules.assist=cfg.mag_assist;rel.rules.pouchR=pouchR_;ro=rel.step(kit,in);
   {V3 at=getWT(gun.root).p;unsigned q=ro.snd;if(q&SndOut)playClip(kit,ClipOut,at);if(q&SndIn)playClip(kit,ClipIn,at);if(q&SndShell)playClip(kit,ClipShell,at);if(q&SndBack)playClip(kit,ClipBack,at);if(q&SndHome)playClip(kit,ClipHome,at);if(q&SndDry)playDry(kit,at);}
   if(ro.eject){setRounds(kit.kind==RKind::Mag&&rel.chamber&&roundsNow>0?1:0);roundsAt=0;}if(ro.insert)refill();if(ro.shell){struct{int n;}p{0};fPool.call(ammoTool(),&p);setRounds(std::min(std::min(maxNow,std::max(p.n,poolNow)),roundsNow+1));}if(ro.chambered||ro.insert)slideFlag(false);

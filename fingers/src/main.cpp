@@ -13,6 +13,11 @@ static bool put(const std::wstring&p,const char*t){FILE*f=_wfopen(p.c_str(),L"wb
 static const char*kActions=R"({"default_bindings":[{"controller_type":"knuckles","binding_url":"epnvr_knuckles.json"}],"actions":[{"name":"/actions/main/in/left","type":"skeleton","skeleton":"/skeleton/hand/left"},{"name":"/actions/main/in/right","type":"skeleton","skeleton":"/skeleton/hand/right"}],"action_sets":[{"name":"/actions/main","usage":"leftright"}],"localization":[{"language_tag":"en_US","/actions/main":"EPN-VR fingers","/actions/main/in/left":"Left fingers","/actions/main/in/right":"Right fingers"}]})";
 static const char*kKnuckles=R"({"bindings":{"/actions/main":{"skeleton":[{"output":"/actions/main/in/left","path":"/user/hand/left/input/skeleton/left"},{"output":"/actions/main/in/right","path":"/user/hand/right/input/skeleton/right"}]}},"controller_type":"knuckles","description":"Finger tracking for EPN-VR","name":"EPN-VR fingers"})";
 static int side(vr::IVRSystem*s,int i){auto id=s->GetTrackedDeviceIndexForControllerRole(i?vr::TrackedControllerRole_RightHand:vr::TrackedControllerRole_LeftHand);return id==vr::k_unTrackedDeviceIndexInvalid?-1:(int)id;}
+// Elbows: Vive trackers worn there, or what Virtual Desktop makes of the Quest 3's own cameras. Where they are, seen from the headset
+static void elbows(vr::IVRSystem*s,FingerData*d,int tick){static int id[2]={-1,-1};
+  if(tick%120==0){int f[2]={-1,-1};for(int i=0;i<64;i++){if(s->GetTrackedDeviceClass(i)!=vr::TrackedDeviceClass_GenericTracker||!s->IsTrackedDeviceConnected(i))continue;std::string n;char b[256];for(auto p:{vr::Prop_ControllerType_String,vr::Prop_SerialNumber_String,vr::Prop_RegisteredDeviceType_String}){b[0]=0;s->GetStringTrackedDeviceProperty(i,p,b,256);n+=b;n+=' ';}for(char&c:n)c=(char)tolower((unsigned char)c);if(n.find("elbow")==std::string::npos)continue;const int e=n.find("right")!=std::string::npos||n.find("r_elbow")!=std::string::npos||n.find("relbow")!=std::string::npos;f[e]=i;}id[0]=f[0];id[1]=f[1];}
+  if(id[0]<0&&id[1]<0){d->elbowOk[0]=d->elbowOk[1]=0;return;}
+  static vr::TrackedDevicePose_t p[64];s->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding,0.01f,p,64);const auto&h=p[0];for(int e=0;e<2;e++){bool ok=id[e]>=0&&h.bPoseIsValid&&p[id[e]].bPoseIsValid;if(ok){const auto&H=h.mDeviceToAbsoluteTracking.m;const auto&E=p[id[e]].mDeviceToAbsoluteTracking.m;float v[3];for(int i=0;i<3;i++)v[i]=E[i][3]-H[i][3];for(int c=0;c<3;c++)d->elbow[e][c]=H[0][c]*v[0]+H[1][c]*v[1]+H[2][c]*v[2];}d->elbowOk[e]=ok;}}
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
   int c=0;LPWSTR*v=CommandLineToArgvW(GetCommandLineW(),&c);if(c<3)return 2;HANDLE game=OpenProcess(SYNCHRONIZE,FALSE,wcstoul(v[1],0,10));if(!game)return 3;
   CreateMutexW(0,TRUE,L"Local\\EPNVR_Fingers_One");if(GetLastError()==ERROR_ALREADY_EXISTS)return 0;
@@ -26,6 +31,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
     bool gone=false;int tick=0;while(!gone&&!d->quit&&WaitForSingleObject(game,8)==WAIT_TIMEOUT){
       vr::VREvent_t ev;while(sys->PollNextEvent(&ev,sizeof ev))if(ev.eventType==vr::VREvent_Quit){sys->AcknowledgeQuit_Exiting();gone=true;}
       if(tick++%60==0){int ix=0;for(int s=0;s<2;s++){int id=side(sys,s);if(id<0)continue;char b[64]={0};sys->GetStringTrackedDeviceProperty(id,vr::Prop_ControllerType_String,b,64);if(!strcmp(b,"knuckles"))ix=1;}d->index=ix;}
+      elbows(sys,d,tick-1);
       if(!d->index){d->ok[0]=d->ok[1]=0;d->beat=d->beat+1;continue;}
       if(bones){vr::VRActiveActionSet_t s{};s.ulActionSet=set;in->UpdateActionState(&s,sizeof s,1);}
       for(int s=0;s<2;s++){bool ok=false;
@@ -36,4 +42,4 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
         d->ok[s]=ok;}
       d->beat=d->beat+1;}
     down();if(gone)break;}
-  d->ok[0]=d->ok[1]=0;d->index=0;return code;}
+  d->ok[0]=d->ok[1]=0;d->elbowOk[0]=d->elbowOk[1]=0;d->index=0;return code;}

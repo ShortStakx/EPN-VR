@@ -18,7 +18,7 @@ struct Fetch{struct E{Ref o;int st=0;double since=0;};std::unordered_map<std::ws
   bool gone(const wchar_t*p){auto i=e.find(p);return i!=e.end()&&i->second.st==3;}}fetch;
 
 // an empty piece of sky: other islands float up here too
-V3 clearSky(V3 p){Obj*ig=ctx();for(int i=0;i<6;i++){Hit h{};if(!ig||!sphere(ig,p+V3{0,0,2500},p-V3{0,0,2500},1300,&ig,1,h))break;p.z+=9000;}return p;}
+V3 clearSky(V3 p){Obj*ig=ctx();for(int i=0;i<6;i++){Hit h{};if(!ig||!sphere(ig,p+V3{0,0,2500},p-V3{0,0,2500},1300,&ig,1,h))break;p.z+=9000/big;}return p;}
 // ---- which place. The Workshop saves them in workshop\scenes; without one there is the camp the mod comes with. The main menu may have its own
 inline const char kCampText[]=
 #include "camp_default.inc"
@@ -35,7 +35,7 @@ struct Site{enum{Models,Pieces,Beds,Done,Bad};struct Piece{Ref c;scn::Item item;
   bool ready()const{return phase==Done;}bool usable()const{return phase>=Pieces&&phase<=Done&&ix>0;}   // usable: the first pieces stand, the rest may still be on its way
   void drop(){if(hostR.ok()){auto kill=[&](Ref&r){if(r.ok())destroy(host,r.o);};for(auto&p:all)kill(p.c);for(auto&g_:beds)kill(g_);for(auto&l:lamps)kill(l.c);}*this=Site{};}
   static std::wstring wideOf(const std::string&s){return{s.begin(),s.end()};}
-  static void place(Obj*c,Q r,V3 p,V3 s){struct alignas(16){FTransform t;bool sweep;uint8_t pad[3];Hit h;bool tele;uint8_t pad2[3];}q{};q.t.r=r;q.t.t=p;q.t.s=s;q.tele=true;fSetWT.call(c,&q);}
+  static void place(Obj*c,Q r,V3 p,V3 s){struct alignas(16){FTransform t;bool sweep;uint8_t pad[3];Hit h;bool tele;uint8_t pad2[3];}q{};q.t.r=r;q.t.t=p;q.t.s=s;q.t=outF(q.t);q.tele=true;fSetWT.call(c,&q);}
   void set(Obj*c,const scn::Put&t){Q y=yawQ(yaw);place(c,norm(y*t.r),at+rot(y,t.p*ws),t.s*ws);}
   Ref spawn(Class&kind,Obj*m,bool shadow){Obj*c=addComp(host,kind);if(!c)return{};Ref r(c);visNow.erase(c);show(c,false);if(m){struct{Obj*m;bool r;uint8_t pad[7];}a{m,false,{}};fSetSM.call(c,&a);bool1(fShadow,c,shadow);struct{uint8_t v;uint8_t pad[7];}nc{0,{}};fColl.call(c,&nc);}
     struct{uint8_t l=1,r=1,s=1;bool m=false;uint8_t pad[4]={};}d;fDetach.call(c,&d);return r;}   // it stays where it is put, whatever the player does
@@ -43,7 +43,7 @@ struct Site{enum{Models,Pieces,Beds,Done,Bad};struct Piece{Ref c;scn::Item item;
   static std::string lookKey(const scn::Item&i){return i.look+(i.tinted()?" "+std::to_string(i.tint.x)+" "+std::to_string(i.tint.y)+" "+std::to_string(i.tint.z):"");}
   void put(Piece&p,bool on){if(!p.there||!p.c.ok())return;p.at=scn::placed(p.item,k);set(p.c.o,p.at);show(p.c.o,on);}
   bool add(int i){Piece p;p.item=src.items[i];int m=which[i];if(have[m]){p.c=spawn(cSMC,mesh[m].o,p.item.flags&scn::Shadow);if(p.c.ok()){p.there=true;if(!p.item.look.empty())wear(p.c.o,look[lookKey(p.item)]);}}all.push_back(p);if(p.there&&shown)put(all.back(),true);return p.there;}
-  void lamp(const scn::Lamp&l){Ref r=spawn(cPoint,nullptr,false);if(!r.ok())return;struct{uint8_t v;uint8_t pad[7];}m{2,{}};fMobil.call(r.o,&m);bool1(fLightS,r.o,false);struct{float r;}q{l.reach};fLightR.call(r.o,&q);struct{float c[4];bool srgb;uint8_t pad[3];}c{{l.colour.x,l.colour.y,l.colour.z,1},true,{}};fLightC.call(r.o,&c);struct{float v;}a{l.power};fLightI.call(r.o,&a);lamps.push_back({r,l});if(shown)putLamp(lamps.back(),true);}
+  void lamp(const scn::Lamp&l){Ref r=spawn(cPoint,nullptr,false);if(!r.ok())return;struct{uint8_t v;uint8_t pad[7];}m{2,{}};fMobil.call(r.o,&m);bool1(fLightS,r.o,false);struct{float r;}q{l.reach*big};fLightR.call(r.o,&q);struct{float c[4];bool srgb;uint8_t pad[3];}c{{l.colour.x,l.colour.y,l.colour.z,1},true,{}};fLightC.call(r.o,&c);struct{float v;}a{l.power*big*big};fLightI.call(r.o,&a);lamps.push_back({r,l});if(shown)putLamp(lamps.back(),true);}
   void putLamp(Lamp&l,bool on){if(!l.c.ok())return;V3 a=l.l.p;a.x*=k;a.y*=k;set(l.c.o,{Q{},a});show(l.c.o,on);}
   void putBed(Ref&g_,bool on){if(g_.ok()){set(g_.o,{Q{},{},{k,k,1}});show(g_.o,on);}}
   // one small piece of work. Returns false when there is nothing left to do, or nothing to do yet
@@ -64,7 +64,7 @@ struct Site{enum{Models,Pieces,Beds,Done,Bad};struct Piece{Ref c;scn::Item item;
   void close(){if(!shown)return;shown=false;for(auto&p:all)if(p.c.ok())show(p.c.o,false);for(auto&g_:beds)if(g_.ok())show(g_.o,false);for(auto&l:lamps)if(l.c.ok())show(l.c.o,false);}
   void live(double t){if(!shown)return;if(!pulled)for(auto&g0:all){if(!g0.there||!g0.c.ok()||g0.item.life!=scn::Still)continue;if(len(getWT(g0.c.o).p-(at+rot(yawQ(yaw),g0.at.p*ws)))>1){pulled=true;log("camp: the player carries it along, setting it back every frame");}break;}if(pulled)lay();
     for(size_t i=0;i<all.size();i++){auto&p=all[i];if(p.there&&p.item.life!=scn::Still&&p.c.ok())set(p.c.o,scn::stirred(p.at,scn::stir(p.item.life,(int)i,t)));}
-    for(auto&l:lamps)if(l.l.flicker&&l.c.ok()){struct{float v;}a{l.l.power*(.72f+.56f*scn::flicker(t))};fLightI.call(l.c.o,&a);}}
+    for(auto&l:lamps)if(l.l.flicker&&l.c.ok()){struct{float v;}a{l.l.power*big*big*(.72f+.56f*scn::flicker(t))};fLightI.call(l.c.o,&a);}}
   // whoever carries it: a new player, a new level or the main menu means a new camp, and so does a scene saved in the Workshop. That one changes round you while you stand in it
   void on(Obj*h,bool main,double t){const auto&w=places.get(main,t);if(h==host&&(hostR.ok()||!h)&&serial==w.serial)return;const bool same=h==host&&h&&hostR.ok(),was=same&&shown;V3 a=at;float y=yaw,k_=k,s=ws;drop();if(h){host=h;hostR=Ref(h);src=w.p;serial=w.serial;if(was){at=a;yaw=y;k=k_;ws=s;shown=true;}}}
 }site;

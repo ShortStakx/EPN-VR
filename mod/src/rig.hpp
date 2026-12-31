@@ -7,6 +7,25 @@
 #include <unordered_map>
 #include <functional>
 namespace vr {
+#ifdef IK_TUNE
+inline float TT(int i,float d){static float v[96];static bool h[96];static bool in=[]{for(int k=0;k<96;k++){char b[8];snprintf(b,8,"T%d",k);if(const char*e=getenv(b)){v[k]=atof(e);h[k]=true;}}return true;}();return h[i]?v[i]:d;}
+#else
+constexpr float TT(int,float d){return d;}
+#endif
+// How a controller sits in a hand: which way the forearm runs, seen from the controller. Nobody has to be asked. The shoulder, the wrist and the lengths of
+// the two bones fix the angle between the forearm and the line to the shoulder, whatever the elbow does. Every pose is one such equation; together they leave one answer
+struct ForeLearn{
+  float m[6]={},b[3]={};V3 f,f0;float seen=0,since=0;Q last;V3 lastG;bool on=false;
+  void begin(V3 guess,float sure){*this=ForeLearn{};f=f0=unit(guess);on=true;const float w=TT(70,.8f)+sure*TT(71,14);add(w,f0);}
+  void add(float w,V3 q){m[0]+=w;m[3]+=w;m[5]+=w;b[0]+=w*q.x;b[1]+=w*q.y;b[2]+=w*q.z;}
+  // u: shoulder to wrist. line: that line's own best guess at the forearm, from the general rule alone. c: cosine of the angle between forearm and u
+  void step(Q ctrl,V3 u,float c,V3 rule,float dt){if(!on)return;V3 g=rot(inv(ctrl),u);since+=dt;const float moved=len(g-lastG)+len(rotvec(ctrl*inv(last)))*.5f;if(moved<.10f&&since<.7f)return;last=ctrl;lastG=g;const float dtw=std::min(since,.25f);since=0;
+    const float s2=std::max(0.f,1-c*c),w=dtw/(.05f*s2+.004f)*TT(72,.1f);m[0]+=w*g.x*g.x;m[1]+=w*g.x*g.y;m[2]+=w*g.x*g.z;m[3]+=w*g.y*g.y;m[4]+=w*g.y*g.z;m[5]+=w*g.z*g.z;b[0]+=w*c*g.x;b[1]+=w*c*g.y;b[2]+=w*c*g.z;
+    const V3 r=rot(inv(ctrl),rule);add(dtw*TT(73,.004f)/(.15f+s2),r);seen+=dtw;const float top=TT(74,40);if(seen>top){const float k=top/seen;for(float&x:m)x*=k;for(float&x:b)x*=k;seen=top;}solve();}
+  void solve(){const float a=m[0]+1e-4f,d=m[3]+1e-4f,e=m[5]+1e-4f,p=m[1],q=m[2],r=m[4];const float A=d*e-r*r,B=q*r-p*e,C=p*r-q*d,det=a*A+p*B+q*C;if(!(det>1e-9f))return;
+    V3 x{(A*b[0]+B*b[1]+C*b[2])/det,(B*b[0]+(a*e-q*q)*b[1]+(p*q-a*r)*b[2])/det,(C*b[0]+(p*q-a*r)*b[1]+(a*d-p*p)*b[2])/det};if(!finite(x)||len(x)<.3f)return;x=unit(x);const float g=std::acos(clampf(dot(x,f0),-1,1));if(g>75*DEG)x=slerpDir(f0,x,75*DEG/g);f=x;}
+  static V3 slerpDir(V3 a,V3 c,float t){return unit(rot(fromRotvec(rotvec(fromTo(a,c))*t),a));}
+};
 struct Skeleton{
   std::vector<std::string> name; std::vector<int> parent; std::vector<T> ref,refCS; std::unordered_map<std::string,int> idx;
   int find(const std::string&n)const{auto i=idx.find(n);return i==idx.end()?-1:i->second;}
@@ -20,7 +39,7 @@ struct RigConfig{
   bool solidTorso=true,wristElbow=true,helpReach=true;float foreShare=.5f,upShare=.35f;
   float elbow[2][3]={};          // your own elbows: degrees away from the general rule in three poses, see kElbowAt. 0 = not measured
 };
-struct HandTarget{bool valid=false;T wrist;V3 fore;/* where your real forearm runs if your wrist is straight, elbow to hand. zero: not known */};             // hand bone transform in player space (world axes, origin at feet)
+struct HandTarget{bool valid=false;T wrist;Q ctrl;float foreSure=0;bool noLearn=false;/* how the controller is turned, and how well its place in the hand is known: 1 measured, 0 a guess */V3 fore;/* where your real forearm runs if your wrist is straight, elbow to hand. zero: not known */bool elbowOk=false;V3 elbow;/* your real elbow, where something tracks it */};             // hand bone transform in player space (world axes, origin at feet)
 struct RigInput{
   float dt=.011f; V3 head;Q headRot;                      // HMD centre pose, player space, X fwd Z up
   float eyeHeight=165;                                    // standing eye height above the feet
@@ -62,13 +81,13 @@ public:
       a.axUp=localDir(a.up,a.lo);a.axLo=localDir(a.lo,a.hand);
       V3 du=unit(refF[a.lo].p-refF[a.up].p),dl=unit(refF[a.hand].p-refF[a.lo].p);V3 h=cross(du,dl);
       if(len(h)<.02f){h=cross(du,unit(V3{-.3f,0,-1}));}
-      a.hinge=unit(h);a.prevLo=a.prevUp=0;
+      a.hinge=unit(h);{const int f1=sk.find(std::string("index_01")+S[i]),f2=sk.find(std::string("pinky_01")+S[i]);a.thumb=f1>=0&&f2>=0?unit(rot(inv(refF[a.hand].r),refF[f1].p-refF[f2].p)):V3{};}a.prevLo=a.prevUp=0;
       findTwist("upperarm_twist_",S[i],a.up,a.lo,a.twUp);findTwist("lowerarm_twist_",S[i],a.lo,a.hand,a.twLo);
       Leg&l=leg[i];l.a=len(refF[l.ca].p-refF[l.th].p);l.b=len(refF[l.ft].p-refF[l.ca].p);l.axTh=localDir(l.th,l.ca);l.axCa=localDir(l.ca,l.ft);
       findTwist("thigh_twist_",S[i],l.th,l.ca,l.twTh);findTwist("calf_twist_",S[i],l.ca,l.ft,l.twCa);}
     reset(); return ok=true;
   }
-  void reset(){for(auto&a:arm){a.prevLo=a.prevUp=0;a.extra=a.cy=a.cl=a.outWant=a.help=a.turn=a.ask=0;a.had=false;a.outS={};}int i_=0;for(auto&l:leg){l=Leg{l.th,l.ca,l.ft,l.a,l.b,l.axTh,l.axCa,l.twTh,l.twCa};l.ball=ballOf(i_++);}lean_=SpringV{};bodyMem=0;still=sway=stoop=yawV=0;homeV={};first=true;}
+  void reset(){for(auto&a:arm){a.wc=1;a.ws=0;a.prevLo=a.prevUp=0;a.extra=a.cy=a.cl=a.outWant=a.help=a.turn=a.ask=0;a.had=false;a.outS={};}int i_=0;for(auto&l:leg){l=Leg{l.th,l.ca,l.ft,l.a,l.b,l.axTh,l.axCa,l.twTh,l.twCa};l.ball=ballOf(i_++);}lean_=SpringV{};bodyMem=0;still=sway=stoop=yawV=0;homeV={};first=true;}
   int twistCount()const{int n=0;for(auto&a:arm)n+=(int)(a.twUp.size()+a.twLo.size());for(auto&l:leg)n+=(int)(l.twTh.size()+l.twCa.size());return n;}
   float armLen(int i)const{return arm[i].a+arm[i].b;}
   const T& refFacing(int b)const{return refF[b];}
@@ -139,15 +158,17 @@ public:
     first=false;
   }
   // measured arm errors for diagnostics
+  ForeLearn learn[2];float habit[2]={0,0};
   float reachError[2]={0,0}; float bodyYaw=0; float elbowTwist(int i)const{return arm[i].prevLo;}
   int hand(int i)const{return arm[i].hand;} int headBone()const{return head;} int pelvisBone()const{return pelvis;} int footBone(int i)const{return leg[i].ft;}
   int lowerarm(int i)const{return arm[i].lo;} int upperarm(int i)const{return arm[i].up;}
 private:
   struct Tw{int b;float s;};
-  struct Arm{int clav,up,lo,hand;float a,b;V3 axUp,axLo,hinge;float prevLo=0,prevUp=0,extra=0,cy=0,cl=0,outWant=0,help=0,go=0,turn=0,ask=0,lost=0;bool had=false;T held;V3 heldFore;Spring1 outS;V3 helpDir,lastH;Q lastR;V3 pole{0,0,-1},dir{1,0,0};std::vector<Tw> twUp,twLo;};
+  struct Arm{float trk=0;V3 seenAt;int clav,up,lo,hand;float a,b;V3 axUp,axLo,hinge;V3 thumb;float wc=1,ws=0;float prevLo=0,prevUp=0,extra=0,cy=0,cl=0,outWant=0,help=0,go=0,turn=0,ask=0,lost=0;bool had=false;T held;V3 heldFore;Spring1 outS;V3 helpDir,lastH;Q lastR;V3 pole{0,0,-1},dir{1,0,0};std::vector<Tw> twUp,twLo;};
   struct Leg{int th,ca,ft;float a,b;V3 axTh,axCa;std::vector<Tw> twTh,twCa;V3 plant,from,to,goal,n{0,0,1},nf{0,0,1};float t=-1,yaw=0,yaw0=0,gz=0,gzWant=0,toZ=0;bool hasTo=false;int age=0;Q turn;T T0,C0,F0;bool known=false;V3 gAt,gN{0,0,1};float T_=.3f,by=0,big=0,pitch=0;V3 ball;};int probe_=0,lastStep=0;float floorWas=0,hipK=0,hipYaw=0,wantYaw=0,still=0,sway=0,stoop=0;V3 homeWas,homeV;float yawWas=0,yawV=0;
   int pelvis=-1,spine[3]={-1,-1,-1},neck=-1,head=-1;Arm arm[2];Leg leg[2];std::vector<T> refF;Spring1 chestSpring;bool first=true;SpringV lean_;float bodyMem=0;
   struct Slice{V3 c;Q q;float w,f,b;};Slice slice[4];
+  static float sq(float x){return x*x;}
   V3 ballOf(int i)const{int b=sk.find(i?"ball_r":"ball_l");V3 a=refF[leg[i].ft].p;if(b>=0)return refF[b].p-a;const float z=clampf(a.z,4,22);return{z,0,2.5f-z};}   // from the ankle to where the foot rolls over its toes
   V3 localDir(int b,int child)const{return unit(rot(inv(refF[b].r),refF[child].p-refF[b].p));}
   void findTwist(const char*base,const char*side,int b,int child,std::vector<Tw>&v){v.clear();for(int k=1;k<=4;k++){char buf[64];snprintf(buf,64,"%s%02d%s",base,k,side);int i=sk.find(buf);if(i<0)continue;
@@ -169,7 +190,7 @@ private:
   // Feet. Standing and strolling: each foot stays planted in the world and steps to where you are going to be, not where you are.
   // Running: the game's own stride, lifted or lowered onto the ground it is about to meet.
   void stepFeet(V3 flat,const RigInput&in,float dt,const T&P,const std::vector<T>&loc){
-    const float follow=std::max(in.legIk?sstep(70,190,in.speed):sstep(40,160,in.speed),std::max(in.board,in.grounded?0.f:1.f));const bool probe=in.legIk&&in.ground&&in.board<.5f;const V3 O=in.origin,vxy{in.vel.x,in.vel.y,0};
+    const float follow=std::max(in.legIk?sstep(TT(50,70),TT(51,190),in.speed):sstep(40,160,in.speed),std::max(in.board,in.grounded?0.f:1.f));const bool probe=in.legIk&&in.ground&&in.board<.5f;const V3 O=in.origin,vxy{in.vel.x,in.vel.y,0};
     auto look=[&](V3 at,float&z,V3&n){V3 h,nn;if(!in.ground({at.x,at.y,in.footRange+4},{at.x,at.y,-in.footRange-4},h,nn)||nn.z<.55f)return false;z=clampf(h.z,-in.footRange,in.footRange);n=nn;return true;};
     // how fast the place you stand on is moving, whether the stick or your own legs move it, and how fast you turn
     {V3 w=flat+O;w.z=0;V3 v=(w-homeWas)*(1/dt);const float yv=wrapPi(wantYaw-yawWas)/dt;if(first||len(v)>1500){v={};}homeWas=w;yawWas=wantYaw;if(first){homeV={};yawV=0;}else{homeV+=(v-homeV)*damp(.05f,dt);yawV+=(clampf(yv,-6,6)-yawV)*damp(.06f,dt);}still=len(homeV)<8&&std::fabs(yawV)<.25f?still+dt:0;}
@@ -211,7 +232,7 @@ private:
     float R=(l.a+l.b);
     // a leg that is too short for the step: the heel comes up and the foot rolls over its toes. What is still missing is made up by a stretch nobody sees
     {const float free_=(1-in.deck)*(1-in.board);const Q fq=norm(l.turn*yawQ(bodyYaw));const V3 ax=rot(fq,{0,1,0}),bl=rot(fq,l.ball),pv=goal+bl;auto at=[&](float g){return g>0?pv-rot(axisAngle(ax,g),bl):goal;};float th=l.pitch*free_;
-      if(free_>.5f&&in.grounded){const float full=R*.982f,behind=1-sstep(-6,14,dot(goal-hip.p,rot(fq,{1,0,0})));float lo=std::max(0.f,th),hi=45*DEG;const float have=len(at(lo)-hip.p),s_=.8f,x_=(have-full)/s_;
+      if(free_>.5f&&in.grounded){const float full=R*TT(61,.996f),behind=1-sstep(-6,14,dot(goal-hip.p,rot(fq,{1,0,0})));float lo=std::max(0.f,th),hi=45*DEG;const float have=len(at(lo)-hip.p),s_=TT(62,.8f),x_=(have-full)/s_;
         if(x_>-4&&behind>0){const float most=std::max(.1f,have-len(at(hi)-hip.p)),q_=(x_>9?have-full:s_*std::log1p(std::exp(x_)))/most,want=have-most*q_/std::sqrt(std::sqrt(1+q_*q_*q_*q_));for(int k=0;k<7;k++){float m=(lo+hi)*.5f;(len(at(m)-hip.p)>want?lo:hi)=m;}const float t0=std::max(0.f,th);if(hi>t0)th=t0+(hi-t0)*behind;}}
       if(th!=0){goal=at(th);footR=norm(axisAngle(ax,th)*footR);v=goal-hip.p;D=len(v);u=unit(v,{0,0,-1});}}
     {const float x_=(D-R*1.02f)/.7f;D=x_<-6?D:x_>9?R*1.02f:D-.7f*std::log1p(std::exp(x_));}float st=D/(R*.999f)-1;st=st>.03f?1+st:1+.004f*std::log1p(std::exp(st/.004f));const float A_=l.a*st,B_=l.b*st;D=clampf(D,std::fabs(A_-B_)+.5f,(A_+B_)*.999f);
@@ -230,7 +251,7 @@ public:
   float inTorso(V3 p,float r)const{float best=-99;for(int i=0;i<3;i++){const Slice&A=slice[i],&B=slice[i+1];V3 ax=B.c-A.c;float t=dot(p-A.c,ax)/std::max(1.f,dot(ax,ax));if(t<(i==0?-.6f:-.25f)||t>(i==2?1.2f:1.25f))continue;t=clampf(t,0,1);V3 q=rot(inv(slerp(A.q,B.q,t)),p-lerp(A.c,B.c,t));float w=lerpf(A.w,B.w,t)+r,dp=(q.x>0?lerpf(A.f,B.f,t):lerpf(A.b,B.b,t))+r;float e=std::sqrt(q.y*q.y/(w*w)+q.x*q.x/(dp*dp));best=std::max(best,(1-e)*std::min(w,dp));}return best;}
 private:
   void solveArm(int i,const RigInput&in,Q Dchest,float dt,std::vector<T>&out){
-    Arm&a=arm[i];const float side=i==1?1.f:-1.f;const float R=a.a+a.b;T W=in.hand[i].wrist;V3 fore=in.hand[i].fore;
+    Arm&a=arm[i];const float side=i==1?1.f:-1.f;const float R=a.a+a.b;T W=in.hand[i].wrist;V3 fore=in.hand[i].fore;if(learn[i].on&&in.hand[i].valid)fore=rot(in.hand[i].ctrl,learn[i].f);
     {const T at{Dchest,cs[sk.parent[a.clav]].p,1};if(in.hand[i].valid){a.held=inv(at)*W;a.heldFore=rot(inv(Dchest),fore);a.lost=0;a.had=true;}   // lost sight of a hand for a moment: it stays where it was on you, then sinks into the game's own pose
      else{a.lost+=dt;if(!a.had||a.lost>1.2f){a.had=false;return;}W=at*a.held;fore=rot(Dchest,a.heldFore);const float w=sstep(.35f,1.15f,a.lost);if(w>0){const T g=cs[a.hand];W={slerp(W.r,g.r,w),lerp(W.p,g.p,w),1};fore=fore*(1-w);if(w>.5f)fore={};}}}
     const T chest=cs[sk.parent[a.clav]];T clav0=chest*sk.ref[a.clav];V3 sh0=xf(clav0,sk.ref[a.up].p);
@@ -249,19 +270,32 @@ private:
     // elbow pole: rest pole carried by minimal rotation, then a swivel. Only singular behind the back.
     h=toChest(W.p-S);V3 D0=unit({1,.10f,-.25f}),P0=unit(perp({-.10f,.20f,-1},D0)),d=unit(h,D0);float c=dot(D0,d);V3 p;
     if(c<-.9999f)p=P0;else{V3 ax=cross(D0,d);p=P0*c+cross(ax,P0)+ax*(dot(ax,P0)/(1+c));}
-    float o=h.y/R,z=h.z/R;float swv=23+10*sstep(-1,-.1f,z)+30*sstep(0,.7f,-o)+15*sstep(.1f,.9f,z)+a.extra;
+    float o=h.y/R,z=h.z/R;float swv=TT(10,10)+TT(11,14)*(1-sstep(.2f,.6f,h.x/R))+TT(12,40)*sstep(0,.6f,-o)+TT(13,12)*sstep(.1f,.9f,z)+a.extra;   // reaching out, people let the elbow hang; close to the body it stands off
     p=rot(axisAngle(d,clampf(swv,-30,110)*DEG),p);
     // two bones. What is still missing now, after shoulder and chest, is made up by a limited stretch
     V3 v=W.p-S;float D=len(v);V3 u=unit(v,fromChest(D0));float st=D/(R*.999f)-1;st=st>.03f?1+st:1+.004f*std::log1p(std::exp(st/.004f));/* the last centimetre comes gradually: a straight arm does not snap */st=std::min(st,std::max(1.f,cfg.armStretch));float A=a.a*st,B=a.b*st;D=clampf(D,std::fabs(A-B)+.5f,(A+B)*.999f);
     reachError[i]=len(v)-D;float ca=clampf((A*A+D*D-B*B)/(2*A*D),-1,1);const float up_=A*ca,ring=A*std::sqrt(1-ca*ca);
     // the elbow can only be somewhere on a ring around the line from shoulder to wrist. Everything below decides where, in degrees along that ring
     V3 uc=toChest(u),pc=unit(perp(p,uc),{0,0,-1});auto along=[&](float deg){return unit(perp(rot(axisAngle(uc,deg*DEG),pc),uc),pc);};
-    float mine=0;{float sum=.06f,v_=0;for(int k_=0;k_<3;k_++){V3 e=h*(1/R)-kElbowAt[k_];float w=std::exp(-dot(e,e)/(2*.20f*.20f));sum+=w;v_+=w*cfg.elbow[i][k_];}mine=v_/sum;}
-    // your wrist knows: a wrist bends only so far, so the way your hand points says where the forearm behind it has to come from
-    askConf[i]=0;float want=mine;if(len(fore)>.4f){V3 fw=toChest(unit(fore)),q=toChest(W.p-S)-fw*B,nq=perp(q,uc);float m=len(nq);askConf[i]=sstep(4,12,m)*sstep(3,8,ring);
-      if(askConf[i]>0){nq=nq*(1/m);askDeg[i]=std::atan2(dot(cross(pc,nq),uc),dot(pc,nq))/DEG;if(cfg.wristElbow){V3 el_=uc*up_+along(mine)*ring;float bent=std::acos(clampf(dot(unit(uc*D-el_),fw),-1,1))/DEG;float df=unwrap((askDeg[i]-mine)*DEG,a.ask*DEG)/DEG;if(std::fabs(df)>200)df=wrapPi(df*DEG)/DEG;a.ask=df;
-        // nearly straight: believe the general rule. Bent further than a wrist goes: the rule is simply wrong here
-        want=mine+df*lerpf(.9f,1,sstep(40,75,bent))*sstep(6,24,bent)*askConf[i]*lerpf(1,askConf[i]*askConf[i],sstep(70,130,std::fabs(df)));}}}
+    float mine=0;{float sum=.06f,v_=0;for(int k_=0;k_<3;k_++){V3 e=h*(1/R)-kElbowAt[k_];float w=std::exp(-dot(e,e)/(2*.20f*.20f));sum+=w;v_+=w*cfg.elbow[i][k_];}mine=clampf(v_/sum+habit[i]*TT(81,.6f),-70,70);}   // habit: how far out you carry your elbows, seen over the last minutes
+    // Which elbow is the likely one? Everything that is known is weighed at once, all the way round the ring: how far a wrist bends (a lot up and down, little to the
+    // sides), how far a forearm turns, and where people hold their elbow when their hand is there
+    askConf[i]=0;float want=mine;V3 fw{};if(len(fore)>.4f){fw=toChest(unit(fore));V3 q=toChest(W.p-S)-fw*B,nq=perp(q,uc);const float m=len(nq);askConf[i]=sstep(4,12,m)*sstep(3,8,ring);if(m>1e-3f){nq=nq*(1/m);askDeg[i]=std::atan2(dot(cross(pc,nq),uc),dot(pc,nq))/DEG;}
+      if(in.hand[i].valid&&!in.hand[i].noLearn&&cfg.wristElbow){const float sure_=std::max(in.hand[i].foreSure,learn[i].on?.9f*sstep(3,25,learn[i].seen):0.f);habit[i]+=(clampf(askDeg[i],-60,60)-habit[i])*std::min(.1f,dt/TT(80,40)*askConf[i]*sure_*(1-sstep(80,130,std::fabs(askDeg[i]))));}
+      if(cfg.wristElbow&&ring>.5f){const V3 qc=cross(uc,pc);const float unsure=1-clampf(std::max(in.hand[i].foreSure,learn[i].on?.9f*sstep(3,25,learn[i].seen):0.f),0,1);const float kf=.5f/((sq(TT(20,20))+sq(TT(21,14)*unsure))*DEG*DEG),kd=.5f/((sq(TT(22,13))+sq(TT(21,14)*unsure))*DEG*DEG),kr=TT(23,2.5f),kt=TT(24,1.2f),kp=TT(25,.6f),b0=mine*DEG;
+        V3 th{},pn{};const bool palm=a.thumb.x!=0||a.thumb.y!=0||a.thumb.z!=0;if(palm){th=unit(perp(toChest(rot(W.r,a.thumb)),fw));pn=cross(th,fw);}
+        auto cost=[&](float cs_,float sn_){const V3 r=pc*cs_+qc*sn_,e=uc*up_+r*ring,g=(uc*D-e)*(1/B);const float x=dot(g,fw),n=palm?dot(g,pn):0,s_=palm?dot(g,th):0,t2=std::max(0.f,1-x*x),an=std::acos(clampf(x,-1,1)),k2=t2>1e-5f?an*an/t2:1;float c=palm?(n*n*kf+s_*s_*kd)*k2:an*an*(kf+kd)*.5f;if(an>70*DEG)c+=sq((an-70*DEG)*4);
+          const float cd=cs_*std::cos(b0)+sn_*std::sin(b0);c+=kr*(1-cd);
+          if(palm){V3 up2=perp(e*-1.f,g),tp=perp(th,g);float a_=len(up2),b_=len(tp);if(a_>1&&b_>.05f){up2=up2*(1/a_);const float co=dot(up2,tp)/b_,si=dot(cross(up2,tp),g)/b_;const float mu=TT(26,15)*DEG;c+=kt*std::min(1.f,a_/15)*(1-(co*std::cos(mu)+si*std::sin(mu)));}}
+          const float pd=cs_*a.wc+sn_*a.ws;return c+(first?0:kp*(1-pd));};
+        static const struct Tab{float c[24],s[24];Tab(){for(int k=0;k<24;k++){c[k]=std::cos(k*15*DEG);s[k]=std::sin(k*15*DEG);}}}tab;float v[24];int bi=0;for(int k=0;k<24;k++){v[k]=cost(tab.c[k],tab.s[k]);if(v[k]<v[bi])bi=k;}
+        float x0=bi*15*DEG,h_=7.5f*DEG,c1=v[bi];const float l_=v[(bi+23)%24],r_=v[(bi+1)%24],den=l_-2*c1+r_;if(den>1e-6f)x0+=clampf(.5f*(l_-r_)/den,-.5f,.5f)*15*DEG;
+        {const float a0=cost(std::cos(x0-h_*.5f),std::sin(x0-h_*.5f)),a1=cost(std::cos(x0),std::sin(x0)),a2=cost(std::cos(x0+h_*.5f),std::sin(x0+h_*.5f)),dn=a0-2*a1+a2;if(dn>1e-6f)x0+=clampf(.5f*(a0-a2)/dn,-1.f,1.f)*h_*.5f;}
+        a.wc=std::cos(x0);a.ws=std::sin(x0);want=unwrap(x0,a.ask*DEG)/DEG;if(std::fabs(want)>200)want=wrapPi(want*DEG)/DEG;a.ask=want;}}
+    // an elbow that is really seen beats every guess. Only which way it points is used: how long your arm is, is known better
+    {const bool on=in.hand[i].valid&&in.hand[i].elbowOk;if(on)a.seenAt=a.trk<=0?toChest(in.hand[i].elbow-S):lerp(a.seenAt,toChest(in.hand[i].elbow-S),first?1.f:damp(.025f,dt));V3 nq=perp(a.seenAt,uc);const float m=len(nq),sure=on?sstep(3,9,m)*sstep(2,7,ring):0.f;a.trk+=(sure-a.trk)*damp(.12f,dt);
+      if(a.trk>.01f&&m>1){nq=nq*(1/m);const float dg=std::atan2(dot(cross(pc,nq),uc),dot(pc,nq))/DEG;want+=wrapPi((dg-want)*DEG)/DEG*a.trk;a.wc=std::cos(want*DEG);a.ws=std::sin(want*DEG);a.ask=want;if(sure>.5f)habit[i]+=(clampf(dg-mine+habit[i],-60,60)-habit[i])*std::min(.1f,dt/15);}else if(!on&&a.trk<.01f)a.trk=0;}
+    if(in.hand[i].valid&&learn[i].on&&D<R*1.02f&&len(h)>12&&!in.hand[i].noLearn){const V3 el_=S+fromChest(uc*up_+along(mine)*ring);learn[i].step(in.hand[i].ctrl,u,clampf((B*B+D*D-A*A)/(2*B*D),-1,1),unit(S+u*D-el_),dt);}
     // and an elbow cannot be inside your ribs: turn it out along the ring, no further than it takes
     // A wrist can itself be in there (the drawn body is not yours): the part of the forearm next to it is then left alone, or the elbow would thrash about
     float free_=0;if(cfg.solidTorso&&ring>1){const V3 wr_=S+u*D;const float sunk=std::max(0.f,inTorso(wr_,3.6f));auto cost=[&](float dg){V3 e=S+fromChest(uc*up_+along(want+dg)*ring);float m=std::max(inTorso(e,4.5f),std::max(inTorso(lerp(S,e,.62f),4.2f),inTorso(lerp(S,e,.82f),4.2f)));for(float t:{.22f,.45f,.65f})m=std::max(m,inTorso(lerp(e,wr_,t),3.6f)-sunk*(.4f+t));m=std::max(0.f,m-.4f);return m+std::fabs(dg)*.012f;};

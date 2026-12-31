@@ -19,7 +19,7 @@
 #include "../assets/stb_image.h"
 namespace core {
 namespace fs=std::filesystem;using S=std::string;using W=std::wstring;
-constexpr const char*kModVersion="1.6.3";constexpr const wchar_t*kExe=L"Greylock-Win64-Shipping.exe";constexpr const wchar_t*kProfile=L"Greylock-Win64-Shipping";constexpr int kApp=1836730;constexpr uint64_t kTestedSize=95904768;
+constexpr const char*kModVersion="1.8";constexpr const wchar_t*kExe=L"Greylock-Win64-Shipping.exe";constexpr const wchar_t*kProfile=L"Greylock-Win64-Shipping";constexpr int kApp=1836730;constexpr uint64_t kTestedSize=95904768;
 #ifndef UEVR_URL
 #define UEVR_URL L"https://github.com/praydog/UEVR-nightly/releases/download/nightly-01143-4ee5c6b6162dee2291fc75f9dfc57667f6d45a2d/uevr.zip"
 #endif
@@ -93,7 +93,7 @@ inline fs::path desktopLink(){wchar_t b[MAX_PATH]={0};SHGetFolderPathW(0,CSIDL_D
 inline HANDLE unpack(const State&s){fs::path f=s.own/kTool;W c=L"\""+f.wstring()+L"\" --import --game=\""+s.game.wstring()+L"\" --profile=\""+profileDir().wstring()+L"\"";STARTUPINFOW si{sizeof si};PROCESS_INFORMATION pi{};std::vector<wchar_t> cb(c.begin(),c.end());cb.push_back(0);if(!CreateProcessW(f.c_str(),cb.data(),0,0,FALSE,CREATE_NO_WINDOW,0,s.own.c_str(),&si,&pi))return 0;CloseHandle(pi.hThread);return pi.hProcess;}
 inline S setKey(S t,const S&k,const S&v){size_t i=0;while(i<t.size()){size_t e=t.find('\n',i);if(e==S::npos)e=t.size();if(t.compare(i,k.size()+1,k+"=")==0){t.replace(i,e-i,k+"="+v);return t;}i=e+1;}if(!t.empty()&&t.back()!='\n')t+='\n';return t+k+"="+v+"\n";}
 inline fs::path iniPath(){return profileDir()/L"epnvr.ini";}
-inline Config readCfg(){Config c;int ver=0;bool any=false;std::ifstream f(iniPath());S l;while(std::getline(f,l)){if(l.empty()||l[0]==';')continue;if(l.compare(0,8,"cfg_ver=")==0)ver=atoi(l.c_str()+8);auto e=l.find('=');if(e==S::npos)continue;S k=l.substr(0,e);for(auto&d:kDefs)if(k==d.key){float v=(float)atof(l.c_str()+e+1);if(v==v)c.*d.ptr=std::min(d.hi,std::max(d.lo,v)),any=true;}}carryOver(c,ver,any,true);return c;}
+inline Config readCfg(){Config c;int ver=0;bool any=false;std::ifstream f(iniPath());S l;while(std::getline(f,l)){if(l.empty()||l[0]==';')continue;if(l.compare(0,8,"cfg_ver=")==0)ver=atoi(l.c_str()+8);auto e=l.find('=');if(e==S::npos)continue;S k=l.substr(0,e);for(auto&d:kDefs)if(k==d.key){float v=(float)atof(l.c_str()+e+1);if(v==v)c.*d.ptr=std::min(d.hi,std::max(d.lo,v)),any=true;}}carryOver(c,ver,any,true);tidy(c);return c;}
 inline bool writeCfg(const Config&c){S s="; EPN-VR settings. Changes made here are picked up while the game runs.\n";S g;char b[320];for(auto&d:kDefs){if(g!=d.group){g=d.group;s+="\n; --- "+g+"\n";}snprintf(b,320,"; %s (%g to %g, default %g)\n%s=%g\n",d.label,d.lo,d.hi,d.def,d.key,c.*d.ptr);s+=b;}return spit(iniPath(),s.data(),s.size());}
 inline bool install(const Opts&o,Job&j){
   j.say("Checking your PC",.02f);State s=scan(o);if(!s.found)return j.fail("Echo Point Nova was not found. Choose its folder first.");if(s.gameRunning)return j.fail("Echo Point Nova is running. Close it, then install.");
@@ -108,7 +108,7 @@ inline bool install(const Opts&o,Job&j){
     if(!wcscmp(f.rel,L"config.txt")&&!keep){if(lowEnd(s.gpu))data=setKey(data,"OpenXR_ResolutionScale","0.800000");want=sha(data);}
     if(!keep&&!spit(p,data.data(),data.size()))return j.fail("Could not write "+n8(p.wstring())+".");spit(s.own/L"mod"/f.rel,data.data(),data.size());if(!keep&&sha(slurp(p))!=want)return j.fail(n8(fs::path(f.rel).filename().wstring())+" vanished right after installing. Your antivirus probably removed it: allow "+n8(prof.wstring())+" and choose Repair.");
     man+=want+" "+n8(f.rel)+"\n";}
-  if(first&&!have(iniPath())){Config c;if(lowEnd(s.gpu))c.perf_preset=2;writeCfg(c);}
+  if(first&&!have(iniPath())){Config c;writeCfg(c);}
   {auto r=res(111);if(!r.p)return j.fail("This launcher file is damaged. Download it again.");fs::path d=s.own/L"Desktop test",f=d/L"openxr_loader.dll";S want=sha256hex(r.p,r.n);if(!spit(f,r.p,r.n)||sha(slurp(f))!=want)return j.fail("The desktop test files could not be written. Your antivirus may have removed them: allow "+n8(d.wstring())+" and choose Repair.");
    if(!have(d/L"desktop.ini")){bool low=lowEnd(s.gpu);S i=S("; Desktop test window. Read when the game starts.\r\n[desktop]\r\n; window size\r\nwidth=1600\r\nheight=900\r\n; picture size for each eye, before UEVR's own resolution scale\r\neye_width=")+(low?"960":"1280")+"\r\neye_height="+(low?"540":"720")+"\r\n; how wide you see, in degrees\r\nfov=100\r\n; pretend headset refresh rate\r\nhz=72\r\n; 1 opens with both eyes side by side, F2 switches while playing\r\nboth_eyes=0\r\n; mouse speed in percent\r\nmouse=100\r\n";spit(d/L"desktop.ini",i.data(),i.size());}}
   // the Workshop or the unpacker, and one quiet run of it that unpacks the guns from the player's own copy of the game
@@ -130,7 +130,7 @@ inline bool uninstall(const Opts&o,Job&j,bool all,bool poses){
   fs::remove(s.own/L"installed.txt",e);fs::remove(s.own/L"Licences.txt",e);fs::remove_all(s.own/L"mod",e);{fs::path d=s.own/L"Desktop test";for(auto*n:{L"openxr_loader.dll",L"desktop.ini",L"desktop.json",L"desktop_log.txt"})fs::remove(d/n,e);if(have(d)&&fs::is_empty(d,e))fs::remove(d,e);}for(auto*n:{kWorkshop,L"EPN-VR Unpacker.exe"})fs::remove(s.own/n,e);if(all)fs::remove_all(s.own/L"UEVR",e);for(auto*n:{L"EPN-VR.lnk",L"EPN-VR Developer.lnk"})fs::remove(desktopLink().parent_path()/n,e);{fs::path me=selfPath();for(auto*n:{L"EPN-VR Launcher.exe",L"EPN-VR Developer.exe"}){fs::path dst=s.own/n;if(have(dst)&&!fs::equivalent(me,dst,e))fs::remove(dst,e);}if(have(s.own)&&fs::is_empty(s.own,e))fs::remove(s.own,e);}j.say("Deleted",1);return true;}
 // ---------------------------------------------------------------- what happened last session, in plain words
 struct Finding{int level;S text;};                                // 0 good, 1 note, 2 problem
-inline std::vector<Finding> readLog(){std::vector<Finding> v;S t=slurp(profileDir()/L"epnvr_log.txt");if(t.empty())return v;if(t.find("EPN-VR 1.6")==S::npos)v.push_back({1,"Log is from an older version"});auto has=[&](const char*k){return t.find(k)!=S::npos;};auto lastLine=[&](const char*k){size_t i=t.rfind(k);if(i==S::npos)return S();size_t e=t.find('\n',i);S l=t.substr(i,e-i);if(!l.empty()&&l.back()=='\r')l.pop_back();return l;};
+inline std::vector<Finding> readLog(){std::vector<Finding> v;S t=slurp(profileDir()/L"epnvr_log.txt");if(t.empty())return v;if(t.find("EPN-VR 1.8")==S::npos)v.push_back({1,"Log is from an older version"});auto has=[&](const char*k){return t.find(k)!=S::npos;};auto lastLine=[&](const char*k){size_t i=t.rfind(k);if(i==S::npos)return S();size_t e=t.find('\n',i);S l=t.substr(i,e-i);if(!l.empty()&&l.back()=='\r')l.pop_back();return l;};
   if(has("this is not Echo Point Nova")){v.push_back({2,"Loaded into a different game"});return v;}
   if(!has("VR rig on")){v.push_back({1,"Loaded, but never reached gameplay"});return v;}v.push_back({0,"VR body"});
   if(has("weapon tick OK"))v.push_back({0,"Barrel aiming"});else if(has("weapon tick NOT"))v.push_back({2,"Barrel aiming failed: shots follow your head"});

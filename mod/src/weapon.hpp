@@ -77,7 +77,7 @@ struct TwoHand{
     V3 fore=mainP+rot(aim,g);float dist=len(offP-fore);float reach=len(g);const Q raw=aim;
     bool want=allowed&&reach>2&&(grip||sticky);
     if(!held){if(want&&dist<(sticky&&!grip?9.f:18.f)){held=true;off=0;}}
-    else{off=want?0:off+dt;if(!allowed||off>(sticky?.05f:.09f)||len(offP-mainP)>reach+55||(sticky&&!grip&&dist>24)||drop)held=false;}   // a grip button that flickers does not count as letting go
+    else{off=want?0:off+dt;if(!allowed||off>(sticky?.05f:.16f)||len(offP-mainP)>reach+110||(sticky&&!grip&&dist>42)||drop)held=false;}   // a grip button that flickers does not count as letting go
     pull=held?std::fabs(len(offP-mainP)-reach):0;const Q before=last_;
     w+=clampf((held?1.f:0.f)-w,-dt/.32f,dt/.12f);
     Q out=aim;if(w>0&&reach>=14){V3 a=unit(rot(aim,g)),b=held?unit(offP-mainP,a):lastDir;if(held)lastDir=b;float c=dot(a,b);if(c>-.2f){V3 x=cross(a,b);float n=len(x);if(n>1e-6f)out=norm(axisAngle(x*(1/n),std::atan2(n,c)*sstep(0,1,w)*strength)*aim);}}

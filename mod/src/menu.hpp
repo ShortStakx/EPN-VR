@@ -9,8 +9,9 @@ struct MenuVR{std::atomic<bool> on{false};bool room=false,hit=false,down=false,i
 // the test window on the monitor uses the mouse for looking around: clicks still work there, but the real mouse is left alone
 bool testWindow(){static int d=-1;if(d<0){d=0;wchar_t b[MAX_PATH]={0};HMODULE m=GetModuleHandleW(L"openxr_loader.dll");if(m&&GetModuleFileNameW(m,b,MAX_PATH)&&wcsstr(b,L"Desktop test"))d=1;}return d>0;}
 HWND gameWindow(){static HWND h=nullptr;if(h&&IsWindow(h))return h;h=nullptr;EnumWindows([](HWND w,LPARAM)->BOOL{DWORD p=0;GetWindowThreadProcessId(w,&p);wchar_t c[64]={0};if(p!=GetCurrentProcessId()||!IsWindowVisible(w)||!GetClassNameW(w,c,63)||wcscmp(c,L"UnrealWindow"))return TRUE;h=w;return FALSE;},0);return h;}
+
 void mod(const char*k,const char*v){if(P->vr->set_mod_value)P->vr->set_mod_value(k,v);}
-void stretch(Obj*c,const T&t,V3 s){struct alignas(16){FTransform t;bool sweep;uint8_t pad[3];Hit h;bool tele;uint8_t pad2[3];}q{};q.t=fromT(t);q.t.s=s;q.tele=true;fSetWT.call(c,&q);}
+void stretch(Obj*c,const T&t,V3 s){struct alignas(16){FTransform t;bool sweep;uint8_t pad[3];Hit h;bool tele;uint8_t pad2[3];}q{};q.t=fromT(t);q.t.s=s;q.t=outF(q.t);q.tele=true;fSetWT.call(c,&q);}
 // the strip above the menu: everything else is one click away
 constexpr int kTabs=2,kTabW=768,kTabH=72;static const char*const kTabName[kTabs]={"MENU","INVENTORY"};static const wchar_t*const kTabPic[kTabs]={L"Texture2D /Game/Editor/Menus/ButtonTextures/Settings_Icon.Settings_Icon",L"Texture2D /Game/UI/Icons/backpack-solid-72.backpack-solid-72"};
 // Set the way the game's own buttons are (WBP_Button): white icon and words on its dark panel, the hatched blue plate behind the one you are on, and
@@ -72,7 +73,7 @@ void menuStep(double t,float dt){auto&m=menu_;ownStep(t);
   if(host){const bool main=!g.pawn;site.on(host,main,t);for(int i=0;i<6&&site.step(t);i++){}bool bad=site.phase==Site::Bad,lit=!main||sky.step(t,host,places.get(true,t).p.hour),late=t-m.since>(main?6:3);
     if(!m.placed&&!bad&&!((site.ready()&&lit)||(late&&site.usable()))){if(late)dip.to(0,.28f);/* the menu is there meanwhile, in the world */}
     else if(!m.placed&&!bad&&!dip.dark())dip.to(1,.10f);
-    else if(!m.placed){m.placed=true;if(main){/* the sun has only just come */float y=sunYaw();m.UR=norm(yawQ(y-m.camp)*m.UR);m.camp=y;}if(Obj*r=pRoot.get<Obj*>(host);r&&!bad){m.at=clearSky(getWT(r).p+V3{0,0,50000});site.open(m.at,m.eye*100,m.camp,scn::spread(cfg.menu_distance,cfg.menu_size,menuAspect()),worldScale);m.room=true;m.viewAt=m.at+rot(m.UR,org-m.orgR)*(100*worldScale);}dip.to(0,.28f);}
+    else if(!m.placed){m.placed=true;if(main){/* the sun has only just come */float y=sunYaw();m.UR=norm(yawQ(y-m.camp)*m.UR);m.camp=y;}if(Obj*r=pRoot.get<Obj*>(host);r&&!bad){m.at=clearSky(getWT(r).p+V3{0,0,50000/big});site.open(m.at,m.eye*100,m.camp,scn::spread(cfg.menu_distance,cfg.menu_size,menuAspect()),worldScale);m.room=true;m.viewAt=m.at+rot(m.UR,org-m.orgR)*(100*worldScale);}dip.to(0,.28f);}
     if(m.room)site.live(t);}
   // --- pointing
   HWND w=m.wnd=gameWindow();RECT rc{};if(w)GetClientRect(w,&rc);float W=(float)(rc.right-rc.left),H=(float)(rc.bottom-rc.top);float uw=0,uh=0;if(P->vr->get_ui_width&&P->vr->get_ui_height){uw=(float)P->vr->get_ui_width();uh=(float)P->vr->get_ui_height();}float asp=uw>0&&uh>0?uw/uh:H>0?W/H:1.78f;
